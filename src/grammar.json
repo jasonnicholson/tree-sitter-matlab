@@ -6637,6 +6637,10 @@
     {
       "type": "SYMBOL",
       "name": "_unclosed_comment"
+    },
+    {
+      "type": "SYMBOL",
+      "name": "_before_block_comment"
     }
   ],
   "conflicts": [
@@ -6756,6 +6760,10 @@
     {
       "type": "SYMBOL",
       "name": "_block_comment_end"
+    },
+    {
+      "type": "SYMBOL",
+      "name": "_before_block_comment"
     },
     {
       "type": "SYMBOL",

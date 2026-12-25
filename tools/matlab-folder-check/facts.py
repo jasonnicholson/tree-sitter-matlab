@@ -154,7 +154,7 @@ def of_mtree(source, kinds, rows):
         elif kind in SPANS:
             # Without an `end`, the last character is where the parser went on.
             ended = kind != "FUNCTION" or (
-                re.search(rb"(?<!\w)end$", source[max(0, last - 4) : last]) and last not in ends
+                re.search(rb"(?<!\w)end\Z", source[max(0, last - 4) : last]) and last not in ends
             )
             add(("block", SPANS[kind], at, last if ended else 0))
             if kind == "FUNCTION":

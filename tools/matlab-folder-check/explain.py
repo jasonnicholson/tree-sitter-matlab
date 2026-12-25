@@ -10,6 +10,7 @@ COMPARISONS = {"<", ">", "<=", ">=", "==", "~="}
 POWERS = {"^", ".^"}
 CONTINUED_ASSIGNMENT = re.compile(rb"\][ \t]*(?:\.\.\.[^\r\n]*\r\n[ \t]*)+=(?!=)")
 PARFOR_OPTION = re.compile(rb"[ \t]*parfor[ \t]*\([^\r\n]*,")
+LINES_BETWEEN = re.compile(rb"(?:\s|%[^\r\n]*)*[\r\n](?:\s|%[^\r\n]*)*")
 AFTER_NAME = re.compile(rb"(?:!?[\w.]+)[ \t]*(?P<dots>\.\.\.[^\r\n]*(?:\r\n?|\n)\s*)?")
 
 
@@ -35,7 +36,7 @@ def whole_numbers(facts, source):
     places = {}
     for fact in facts:
         if fact[0] == "number" and source[fact[3] - 1 : fact[3]] == b".":
-            if source[fact[3] : fact[3] + 1] in (b"*", b"/", b"\\", b"^"):
+            if source[fact[3] : fact[3] + 1] in (b"*", b"/", b"\\", b"^", b"'"):
                 places[fact[3]] = fact[2]
     if not places:
         return facts, []
@@ -119,7 +120,9 @@ def regions(source, theirs, ours):
         if group == "command":
             after = AFTER_NAME.match(source, at)
             following = source[after.end() : after.end() + 1] if after else b""
-            if following == b"{" and not after["dots"]:
+            if following in (b";", b",") and source[after.end() - 1 : after.end()] in b" \t":
+                found.append((at, after.end() + 1, "blank-before-separator"))
+            elif following == b"{" and not after["dots"]:
                 found.append((at, statement_end(source, at), "brace-index-after-blank"))
             elif after and after["dots"] and following == b".":
                 stop = statement_end(source, at)
@@ -138,13 +141,21 @@ def regions(source, theirs, ours):
                 rb"\w+[ \t]*%", source[at : line_end(source, at)]
             ):
                 found.append((at, at + 1, "comment-after-catch-name"))
+    ignored = {x[:3] for x in ours if x[0] == "ignored"}
+    blocks = {(x[1], x[2]): x[3] for x in ours if x[0] == "block"}
     for fact in theirs:
-        group, _, at = fact[:3]
+        group, kind, at = fact[:3]
         if group == "statement":
-            before = [x for x in keywords if x < at]
-            between = source[before[-1] + 5 : at] if before else b""
-            if before and re.fullmatch(rb"(?:\s|%[^\r\n]*)*[\r\n](?:\s|%[^\r\n]*)*", between):
-                found.append((at, at + 1, "name-on-line-after-catch"))
+            # The word can also be in a comment between `catch` and the name.
+            for before in [x for x in keywords if x < at][-3:]:
+                if re.fullmatch(LINES_BETWEEN, source[before + 5 : at]):
+                    found.append((at, at + 1, "name-on-line-after-catch"))
+        elif group == "block" and 0 < fact[3] < blocks.get((kind, at), 0):
+            if re.fullmatch(rb"[ \t]*[;,]", source[fact[3] : blocks[kind, at]]):
+                found.append((at, at + 1, "separator-in-range-of-block"))
+        elif group == "operator" and kind == "~" and ("ignored", "~", at) in ignored:
+            stop = max([x[3] for x in theirs if x[0] == "element" and x[2] == at], default=at + 1)
+            found.append((at, stop, "not-at-start-of-element"))
         elif group == "row":
             last = fact[3]
             if re.match(rb"\s*,(?:\s|%[^\r\n]*)*[\r\n](?:\s|%[^\r\n]*)*[\"']", source[last:]):

@@ -206,10 +206,51 @@ kind = "parser bug"
 since = "1.0.0"
 about = "tree"
 text = """
-The point of `./`, `.*`, `.^` and `.\\` goes to the whole number before it. The parser reads
+The point of `./`, `.*`, `.^`, `.\\` and `.'` goes to the whole number before it. The parser reads
 the number `1.` and the operator `/`. MATLAB reads `1` and `./`."""
 example = """
 r = 1./x + 2.*x;
+"""
+
+[[reason]]
+id = "blank-before-separator"
+kind = "parser bug"
+since = "1.2.0, with a tab 1.3.6"
+about = "tree"
+text = """
+A name, a blank and a `;` or a `,` are read as a command with the argument `;`. MATLAB reads
+the name alone."""
+example = """
+drawnow ;
+"""
+
+[[reason]]
+id = "separator-in-range-of-block"
+kind = "parser bug"
+since = "1.0.0"
+about = "tree"
+text = """
+A `;` or a `,` after the `end` of a method or an `arguments` block belongs to its node, when
+more follows on the line. In MATLAB the block stops at the `end`. Only the range is wrong."""
+example = """
+function r = f(a)
+arguments
+    a double
+end; % the inputs
+r = a;
+end
+"""
+
+[[reason]]
+id = "not-at-start-of-element"
+kind = "parser bug"
+since = "1.0.0"
+about = "tree"
+text = """
+In a matrix, `~~a` is read as two elements, an ignored argument `~` and `~a`. MATLAB reads it
+as one element."""
+example = """
+r = [1 ~~a];
 """
 
 [[reason]]

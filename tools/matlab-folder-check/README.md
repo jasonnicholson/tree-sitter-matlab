@@ -177,13 +177,16 @@ A file can have more than one reason.
 | `member-after-continuation` | parser bug | 1 | 2 | 1.3.5 |
 | `comment-after-catch-name` | parser bug | 1 | 2 | 1.2.3 |
 
-Five more parser bugs are not in this folder:
+Eight more parser bugs are not in this folder:
 
 | Reason | Kind | Since |
 | --- | --- | --- |
 | `continued-assignment-with-crlf` | parser bug, gives an error | 1.0.0 |
 | `parfor-option-is-an-expression` | parser bug, gives an error | 1.0.0 |
 | `nul-starts-a-comment` | parser bug, gives an error | 1.0.0 |
+| `blank-before-separator` | parser bug | 1.2.0, with a tab 1.3.6 |
+| `separator-in-range-of-block` | parser bug | 1.0.0 |
+| `not-at-start-of-element` | parser bug | 1.0.0 |
 | `power-from-the-right` | parser bug | 1.0.0 |
 | `form-feed-in-a-line` | parser bug | 1.0.0 |
 
@@ -271,3 +274,31 @@ tool and no bug of the parser: `mtree` has no node for the title of a section (`
 a cell, and `!command` is a statement. The rules changed after the run, so
 `results/R2026b-windows.txt` still has the counts of before. `known-r2026b-windows.tsv` has
 all the reasons.
+
+## Result for 15 open source projects
+
+22,799 `.m` files of Chebfun, EEGLAB, FieldTrip, matlab2tikz, MatNWB, MATPOWER, MTEX,
+Psychtoolbox-3, regularizeNd, Spatial Math Toolbox, vhlab-toolbox-matlab, WEC-Sim and its
+applications, Widgets Toolbox and YALMIP, with 1.3.6 and the MATLAB of the Linux result.
+
+Of the 22,750 files that MATLAB's parsers accept, the parser gives an error for one
+(`continued-assignment-with-crlf`). Each difference in the trees of these files has a reason:
+
+| Reason | Places | Files |
+| --- | --- | --- |
+| `and-or-before-comparison` | 3,488 | 1,196 |
+| `number-takes-the-point` | 1,858 | 796 |
+| `sign-before-power` | 448 | 213 |
+| `name-on-line-after-catch` | 105 | 96 |
+| `not-over-whole-argument` | 140 | 70 |
+| `transpose-before-power` | 61 | 30 |
+| `comma-and-line-end-before-string` | 242 | 21 |
+| `blank-before-separator` | 13 | 6 |
+| `separator-in-range-of-block` | 6 | 5 |
+| `brace-index-after-blank` | 2 | 1 |
+| `not-at-start-of-element` | 1 | 1 |
+
+`blank-before-separator`, `separator-in-range-of-block` and `not-at-start-of-element` came up
+only here.
+MATLAB's parsers reject 49 more files, for example code for Octave and files that are broken
+on purpose. For these there is no reason in the table.

@@ -169,6 +169,11 @@ def rejected(source, line):
     return None
 
 
+def by_path(name, reasons):
+    """Name the reason that a rejected file has by its path alone."""
+    return next((x["id"] for x in reasons if "path" in x and re.search(x["path"], name)), None)
+
+
 def only_parser_rejects(source, root, parser):
     """Name the cause of an error in a file that MATLAB accepts, and where it is."""
     node = root

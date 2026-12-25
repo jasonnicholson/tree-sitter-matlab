@@ -7,6 +7,7 @@ function dump_trees(job, first, last)
 % job/part<first>.txt gets whether pcode, which uses the parser that runs code, accepts it.
 
 warning('off', 'all');
+messages = strcmp(getenv('FOLDER_CHECK_MESSAGES'), '1');
 index = readmatrix(fullfile(job, 'index.txt'), 'FileType', 'text', 'Delimiter', '\t', ...
     'OutputType', 'double', 'Range', [1 1]);
 names = readlines(fullfile(job, 'names.txt'), 'Encoding', 'UTF-8');
@@ -21,9 +22,14 @@ fprintf(notes, 'kinds\t%s\n', strjoin(kinds, ' '));
 for i = first:last
     fseek(source, index(i, 1), 'bof');
     bytes = fread(source, [1 index(i, 2)], '*uint8');
-    % One character for each byte, so that positions are byte offsets.
+    % One character for each byte, so that positions are byte offsets. MATLAB takes a
+    % UTF-8 byte order mark away when it reads a file, so here it becomes blanks.
+    text = char(bytes);
+    if startsWith(text, char([239 187 191]))
+        text(1:3) = ' ';
+    end
     try
-        tree = struct(mtree(char(bytes), '-comments'));
+        tree = struct(mtree(text, '-comments'));
         nodes = tree.T(:, columns);
         wrong = '';
     catch failure
@@ -37,6 +43,7 @@ for i = first:last
     mkdir(folder);
     copy = fullfile(folder, char(names(i)));
     file = fopen(copy, 'w');
+    message = '';
     if file < 0
         verdict = 'not checked';
     else
@@ -50,10 +57,14 @@ for i = first:last
             % The message can quote the source, so only its identifier and line are kept.
             verdict = strtrim([failure.identifier ' ' ...
                 char(regexp(failure.message, '(?<=[Ll]ine:? ?)\d+', 'match', 'once'))]);
+            if messages
+                % For --show, which only writes to the screen.
+                message = regexprep(failure.message, '\s+', ' ');
+            end
         end
     end
     rmdir(folder, 's');
-    fprintf(notes, '%d\t%s\t%s\n', i, wrong, verdict);
+    fprintf(notes, '%d\t%s\t%s\t%s\n', i, wrong, verdict, message);
 end
 fclose('all');
 % Says that this part is complete.

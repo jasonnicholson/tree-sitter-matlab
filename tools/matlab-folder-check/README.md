@@ -7,12 +7,15 @@ not agree. Each discrepancy that we know has a reason.
 | File | Content |
 | --- | --- |
 | `matlab_folder_check.py` | the command |
-| `dump_trees.m` | the part that MATLAB runs |
+| `dump_trees.m`, `serve_trees.m` | the part that MATLAB runs |
+| `trees.py` | loads the parsers and compares two trees |
 | `facts.py` | what is compared |
 | `explain.py` | finds the known cause of a discrepancy |
 | `edits.py` | the test of edits |
+| `show.py` | shows why one file differs, for `--show` |
 | `reasons.toml` | the reasons, and for each parser bug a small example of our own |
 | `known-r2026b.tsv` | which file of MATLAB R2026b has which reason |
+| `open-r2026b-windows.txt` | the files of the Windows result that have no reason yet |
 | `results/` | the result files, one for each release and system |
 
 No file here has code from MATLAB. The result file does not have any either: only paths
@@ -72,6 +75,29 @@ trees of the parsers, and at the end in the full list with the lines. Then:
 - `farther from MATLAB` and `new error` are steps back between two parsers. They are always
   listed with their files.
 
+## Find the cause of a discrepancy
+
+```powershell
+uv run tools/matlab-folder-check/matlab_folder_check.py "C:\Program Files\MATLAB\R2026b" --show toolbox/matlab/general/what.m
+```
+
+`--show` only writes to the screen, and it shows code of MATLAB there. Do not copy that into a
+file, a commit or an issue. It takes
+
+- paths in the MATLAB folder, relative and with `/`;
+- a file or a folder of your own, to check an example;
+- a folder in the MATLAB folder with `/` at the end, which only says how its files begin;
+- `@FILE`, a text file with one path on each line, such as `open-r2026b-windows.txt`.
+
+For each file it prints the first bytes, the encoding, the line ends and the unusual
+characters, what `mtree`, `pcode` and the parser say, the lines and the nodes at each
+discrepancy without a reason, and then the smallest code with the same difference. For that it
+takes away all that does not matter and gives the rest plain names. With `--all` it also does
+so for known reasons. `--seconds 60` limits the time for one place, the default is 180.
+
+A new reason needs an entry in `reasons.toml` with an example of our own, and code in
+`explain.py` that finds it.
+
 ## The branches
 
 This branch has both fixes, the generated parser and this tool. It is not for upstream. The
@@ -112,6 +138,21 @@ The comparison does not see:
   operators this holds for operators that share operands. For the other reasons it holds for
   the statement or the row;
 - `.mlx`, `.mlapp` and `.p` files.
+
+## Result for MATLAB R2026b Update 4 on Windows
+
+172,626 files. The fixes change no tree here either. Of the 1,316 edits right before a `%{`,
+1.3.6 gives 9 wrong trees and both fixes give none. The open points:
+
+- 72,865 files in `mcr/`, a folder that the Linux computer does not have. All are rejected
+  by `mtree`, `pcode` and the parser. They are probably the encrypted files of the MATLAB
+  Runtime. To be confirmed.
+- The files in `open-r2026b-windows.txt`: 1 that only the parser rejects, 5 with another tree,
+  3 whose tree changed from 1.3.5 to 1.3.6, and 6 that all reject.
+
+34 files that end in `.tpl.m` are templates. One script uses its own name for a variable, which
+`pcode` does not allow. The two files with `import-not-allowed` depend on the installed
+products.
 
 ## Result for MATLAB R2026b Update 4 on Linux
 

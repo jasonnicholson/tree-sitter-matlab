@@ -37,7 +37,8 @@ IDENTIFIER = re.compile(rb"[A-Za-z]\w*")
 def comment_lines(source, start, end):
     """Give the first character that is not blank of each line of a comment."""
     found = []
-    at = start
+    # The parser counts a byte order mark to a comment at the start of the file.
+    at = 3 if start == 0 and source.startswith(b"\xef\xbb\xbf") else start
     while at < end:
         stop = at
         while stop < end and source[stop] not in b"\r\n":

@@ -39,10 +39,12 @@ commit = "13186fd130"
 id = "code-template"
 kind = "code template"
 about = "rejected"
+path = '\.tpl\.m$'
 text = """
 The file is a pattern from which a tool makes a file. It has a placeholder where MATLAB
 wants a name, such as `{name}`, `$name` or two capital words in a row. MATLAB rejects it
-too, so an error is the right answer."""
+too, so an error is the right answer. A file that ends in `.tpl.m` and that all reject also
+counts as one."""
 example = """
 function out = {theName}(in)
 out = in;
@@ -56,6 +58,18 @@ about = "rejected"
 text = """
 The file is Objective-C, which also uses the ending `.m`. MATLAB rejects it too, so an
 error is the right answer."""
+
+# TO BE CONFIRMED from the first bytes of the files, on Windows.
+[[reason]]
+id = "matlab-runtime"
+kind = "not text, to be confirmed"
+about = "rejected"
+path = '^mcr/'
+one_line = true
+text = """
+The folder `mcr` seems to hold the MATLAB Runtime, whose `.m` files are encrypted. `mtree`,
+`pcode` and the parser reject every one of them, nearly always at the first character. The
+result has one line for all of them."""
 
 [[reason]]
 id = "class-hides-built-in-class"
@@ -102,8 +116,21 @@ kind = "rule beyond the syntax"
 about = "pcode"
 verdict = "MATLAB:mir_illegal_import_argument"
 text = """
-`pcode` refuses an argument of `import`. mtree and the parser read the line as a command
-with an argument, and do not look at what it imports."""
+`pcode` refuses an `import` of a name that it does not find. It depends on the products
+that are installed: with the product that has the name, the file is accepted. mtree and the
+parser read the line as a command with an argument, and do not look at what it imports."""
+
+[[reason]]
+id = "variable-has-name-of-script"
+kind = "rule beyond the syntax"
+about = "pcode"
+verdict = "MATLAB:mir_variable_with_script_name"
+text = """
+`pcode` refuses a script that uses its own name for a variable. mtree and the parser do not
+look at the name of the file. The example has this error as `example.m`."""
+example = """
+example = 1;
+"""
 
 [[reason]]
 id = "continued-assignment-with-crlf"

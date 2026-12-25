@@ -12,10 +12,8 @@ and names of reasons, but no source code. See README.md.
 """
 
 import argparse
-import array
 import collections
 import concurrent.futures
-import ctypes
 import hashlib
 import multiprocessing
 import os
@@ -29,15 +27,15 @@ import time
 import xml.etree.ElementTree
 
 import tomllib
-import tree_sitter
 
 HERE = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import edits  # noqa: E402
 import explain  # noqa: E402
 import facts  # noqa: E402
+import show  # noqa: E402
+import trees  # noqa: E402
 
-COLUMNS = 9
 VERSION_MARK = "# version: "
 
 
@@ -102,23 +100,6 @@ def build(commit, work):
     if done.returncode:
         sys.exit(f"The parser of {commit} does not compile:\n{done.stderr}")
     return str(library)
-
-
-LOADED = []
-
-
-def parser_of(library):
-    """Load a parser. The process that does so keeps the file open until it ends."""
-    loaded = ctypes.CDLL(library)
-    LOADED.append(loaded)
-    language = loaded.tree_sitter_matlab
-    language.restype = ctypes.c_void_p
-    capsule = ctypes.pythonapi.PyCapsule_New
-    capsule.restype = ctypes.py_object
-    capsule.argtypes = [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_void_p]
-    return tree_sitter.Parser(
-        tree_sitter.Language(capsule(language(), b"tree_sitter.Language", None))
-    )
 
 
 # ---- MATLAB ----------------------------------------------------------------------------
@@ -189,107 +170,51 @@ def run_matlab(matlab, job, count, processes):
 # ---- Compare ---------------------------------------------------------------------------
 
 
-def nodes_of(tree):
-    """Give all nodes of a tree with field, type, place and flags."""
-    found = []
-    cursor = tree.walk()
-    depth = 0
-    while True:
-        node = cursor.node
-        found.append((
-            depth, cursor.field_name, node.type, node.start_byte, node.end_byte,
-            node.is_named, node.is_missing, node.is_error, node.is_extra,
-        ))  # fmt: skip
-        if cursor.goto_first_child():
-            depth += 1
-            continue
-        while not cursor.goto_next_sibling():
-            if not cursor.goto_parent():
-                return found
-            depth -= 1
-
-
-def change(source, trees, matlab):
-    """Say how the tree of a later parser differs from the one of an earlier parser."""
-    old, new = (tree.root_node.has_error for tree in trees)
-    if old and new:
-        return "both have an error", ""
-    if old:
-        return "the error is gone", ""
-    if new:
-        return "new error", ""
-    one, two = (
-        collections.Counter(x[1:5] for x in nodes_of(tree)) for tree in trees
-    )  # fmt: skip
-    kinds = " ".join(sorted({repr(x[1])[1:-1] for x in (one - two) + (two - one)}))
-    if matlab is None:
-        return "MATLAB rejects the file", kinds
-    before, after = (len(matlab ^ facts.of_tree(source, tree.root_node)) for tree in trees)
-    if before == after:
-        return "as near to MATLAB", kinds
-    return ("nearer to MATLAB" if after < before else "farther from MATLAB"), kinds
-
-
 def compare_part(task):
     """Compare all files of one part."""
     job, first, libraries, edited, names = task
-    parsers = [parser_of(library) for library in libraries]
-    with open(job / "index.txt") as file:
-        index = [tuple(map(int, line.split("\t"))) for line in file]
-    with open(job / f"part{first}.txt", encoding="utf-8") as file:
-        kinds = file.readline().rstrip("\n").split("\t")[1].split(" ")
-        notes = dict((int(x[0]), x[1:]) for x in (y.rstrip("\n").split("\t") for y in file))
+    parsers = [trees.parser_of(library) for library in libraries]
     found = []
-    table = job / f"part{first}"
-    with open(table, "rb") as nodes, open(job / "files.bin", "rb") as data:
-        while nodes.tell() < table.stat().st_size:
-            number, count = array.array("i", nodes.read(8))
-            cells = array.array("i", nodes.read(4 * COLUMNS * count))
-            rows = [cells[n : n + COLUMNS] for n in range(0, COLUMNS * count, COLUMNS)]
-            offset, length = index[number - 1]
-            data.seek(offset)
-            source = data.read(length)
-            wrong, verdict = notes[number]
-            matlab = None if wrong else facts.of_mtree(source, kinds, rows)
-            trees = [parser.parse(source) for parser in parsers]
-            root = trees[-1].root_node
-            places = []
-            if matlab is not None and not root.has_error:
-                places = [
-                    (cause, source.count(b"\n", 0, at) + 1)
-                    for cause, at in explain.explain(source, matlab, facts.of_tree(source, root))
-                ]
-            elif matlab is not None:
-                cause, at = explain.only_parser_rejects(source, root, parsers[-1])
-                places = [(cause, source.count(b"\n", 0, at) + 1)]
-            elif root.has_error:
-                line = int((verdict.split(" ") + ["0"])[1])
-                places = [(explain.rejected(source, line), line)]
-            marks = [hashlib.md5(repr(nodes_of(tree)).encode()).digest() for tree in trees]
-            changes = [
-                (n, *change(source, trees[n : n + 2], matlab))
-                for n in range(len(trees) - 1)
-                if marks[n] != marks[n + 1]
+    for number, source, matlab, verdict, _ in trees.read_part(job, first):
+        parsed = [parser.parse(source) for parser in parsers]
+        root = parsed[-1].root_node
+        places = []
+        if matlab is not None and not root.has_error:
+            places = [
+                (cause, source.count(b"\n", 0, at) + 1)
+                for cause, at in explain.explain(source, matlab, facts.of_tree(source, root))
             ]
-            done = edits.edits_of(source, names[number - 1]) if number <= len(names) else []
-            stale = [
-                (n, *x)
-                for n in edited
-                for x in edits.differences(parsers[n], trees[n], source, done, nodes_of)
-            ]
-            found.append(
-                (
-                    number - 1,
-                    matlab is None,
-                    root.has_error,
-                    verdict,
-                    places,
-                    changes,
-                    b"\r\n" in source,
-                    collections.Counter(x[0] for x in done),
-                    stale,
-                )
+        elif matlab is not None:
+            cause, at = explain.only_parser_rejects(source, root, parsers[-1])
+            places = [(cause, source.count(b"\n", 0, at) + 1)]
+        elif root.has_error:
+            line = int((verdict.split(" ") + ["0"])[1])
+            places = [(explain.rejected(source, line), line)]
+        marks = [hashlib.md5(repr(trees.nodes_of(tree)).encode()).digest() for tree in parsed]
+        changes = [
+            (n, *trees.change(source, parsed[n : n + 2], matlab))
+            for n in range(len(parsed) - 1)
+            if marks[n] != marks[n + 1]
+        ]
+        done = edits.edits_of(source, names[number - 1]) if number <= len(names) else []
+        stale = [
+            (n, *x)
+            for n in edited
+            for x in edits.differences(parsers[n], parsed[n], source, done, trees.nodes_of)
+        ]
+        found.append(
+            (
+                number - 1,
+                matlab is None,
+                root.has_error,
+                verdict,
+                places,
+                changes,
+                b"\r\n" in source,
+                collections.Counter(x[0] for x in done),
+                stale,
             )
+        )
     return found
 
 
@@ -354,6 +279,64 @@ def edit_report(files, names, parsers):
     return text
 
 
+def remove(work):
+    """Delete the temporary folder. It holds copies of the files of MATLAB."""
+    for _ in range(10):
+        shutil.rmtree(long_path(work), ignore_errors=True)
+        if not work.exists():
+            return
+        time.sleep(1)
+    print(f"Delete this folder yourself, it holds copies of MATLAB files: {work}")
+
+
+def show_one(task):
+    """Show the files in a process of its own, so that no parser is in use at the end."""
+    root, names, wanted, libraries, labels, matlab, job, config, everything, seconds = task
+    sys.stdout.reconfigure(errors="replace")
+    explained = {(x["from"], x["to"], x["change"], x.get("nodes", "")) for x in config["change"]}
+    parsers = [trees.parser_of(library) for library in libraries]
+    server = show.Matlab(matlab, HERE, job)
+    try:
+        look = show.Look(server, parsers, labels, config["reason"], explained)
+        show.show(root, names, wanted, look, everything, seconds)
+    finally:
+        server.close()
+
+
+def show_files(arguments, config, commits, labels, folder, matlab):
+    """Do the work of --show."""
+    wanted = []
+    for path in arguments.show:
+        if path.startswith("@"):
+            lines = pathlib.Path(path[1:]).read_text(encoding="utf-8").splitlines()
+            wanted += [x.strip() for x in lines if x.strip() and not x.startswith("#")]
+        elif pathlib.Path(path).is_dir() and not path.endswith("/"):
+            # The shell of Windows does not expand *.m.
+            wanted += sorted(str(x) for x in pathlib.Path(path).glob("*.m"))
+        else:
+            wanted.append(path)
+    root = long_path(folder)
+    print("Listing the files", flush=True)
+    names = sorted(listing(root))
+    work = pathlib.Path(tempfile.mkdtemp(prefix="folder-check-", dir=arguments.temp))
+    try:
+        print(f"Building {len(commits)} parsers", flush=True)
+        with concurrent.futures.ThreadPoolExecutor(4) as pool:
+            libraries = list(pool.map(lambda commit: build(commit, work), commits))
+        job = work / "job"
+        job.mkdir()
+        task = (
+            root, names, wanted, libraries, [labels.get(x, x) for x in commits], str(matlab),
+            job, config, arguments.all, arguments.seconds,
+        )  # fmt: skip
+        with multiprocessing.get_context("spawn").Pool(1) as pool:
+            pool.map(show_one, [task])
+            pool.close()
+            pool.join()
+    finally:
+        remove(work)
+
+
 def main():
     options = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     options.add_argument("folder", type=pathlib.Path, help="the folder of a MATLAB release")
@@ -364,6 +347,16 @@ def main():
     options.add_argument("--commits", nargs="+", help="parsers to compare, the oldest first")
     options.add_argument("--no-edits", action="store_true", help="leave out the test of edits")
     options.add_argument("--write-known", type=pathlib.Path, help="also write a known-*.tsv")
+    options.add_argument(
+        "--show", nargs="+", metavar="PATH",
+        help="only show why these files differ, on the screen. A path in the MATLAB folder, a "
+        "file or a folder of your own, a folder there with / at the end, or @FILE with one path "
+        "on each line",
+    )  # fmt: skip
+    options.add_argument("--all", action="store_true", help="with --show: also known reasons")
+    options.add_argument(
+        "--seconds", type=int, default=180, help="with --show: the longest time for one place"
+    )
     arguments = options.parse_args()
 
     config = tomllib.loads((HERE / "reasons.toml").read_text(encoding="utf-8"))
@@ -385,8 +378,12 @@ def main():
     for path in (out, arguments.write_known, arguments.temp or tempfile.gettempdir()):
         if path and pathlib.Path(path).resolve().is_relative_to(folder):
             sys.exit("Nothing is written into the MATLAB folder. Choose another place.")
-    out.parent.mkdir(parents=True, exist_ok=True)
 
+    if arguments.show:
+        sys.stdout.reconfigure(errors="replace")
+        return show_files(arguments, config, commits, labels, folder, matlab)
+
+    out.parent.mkdir(parents=True, exist_ok=True)
     # A name can have a character that the console cannot show.
     sys.stdout.reconfigure(errors="replace")
     begin = time.time()
@@ -419,14 +416,7 @@ def main():
             pool.close()
             pool.join()
     finally:
-        # It holds copies of the files of MATLAB.
-        for _ in range(5):
-            shutil.rmtree(long_path(work), ignore_errors=True)
-            if not work.exists():
-                break
-            time.sleep(1)
-        else:
-            print(f"Delete this folder yourself, it holds copies of MATLAB files: {work}")
+        remove(work)
     records.sort()
     unchanged = listing(root) == before
 
@@ -471,6 +461,8 @@ def main():
                 ) if no
             ]  # fmt: skip
             reason = places[0][0] if places else None
+            if reason is None and matlab_no and syntax_no and parser_no:
+                reason = explain.by_path(name, config["reason"])
             state = "known file" if reason in have else "new file"
             where = verdict if matlab_no or syntax_no else [places[0][1]]
             rows.append((name, reason, f"{state}, rejected by " + " and ".join(who), where))
@@ -552,6 +544,8 @@ def main():
         seen = {x[0] for x in places}
         if reasons[name]["about"] == "rejected":
             fine = matlab_no and parser_no and verdict != "ok"
+        elif reasons[name]["about"] == "pcode":
+            fine = verdict.startswith(reasons[name]["verdict"]) and not matlab_no and not seen
         else:
             error = reasons[name]["about"] == "error"
             fine = verdict == "ok" and parser_no == error and seen == {name}
@@ -563,6 +557,11 @@ def main():
     text.append(f"  {good} of {len(examples)} as expected")
 
     text += ["", "ALL DISCREPANCIES  (reason, state, lines or verdict of pcode, path)"]
+    short = {x for x in reasons if reasons[x].get("one_line")}
+    for reason in sorted(short & {x[1] for x in rows}):
+        count = sum(x[1] == reason for x in rows)
+        text.append(f"{reason}\tone line for all\t{count} files\t{reasons[reason]['path']}")
+    rows = [x for x in rows if x[1] not in short]
     for name, reason, state, detail in sorted(
         rows, key=lambda x: (x[1] is not None, x[1] or "", x[0])
     ):

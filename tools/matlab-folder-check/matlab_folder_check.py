@@ -21,7 +21,6 @@ import multiprocessing
 import os
 import pathlib
 import platform
-import re
 import shutil
 import subprocess
 import sys
@@ -310,16 +309,6 @@ def release_of(folder):
     )
 
 
-def toolboxes_of(folder):
-    """Give the installed products by the names of the files that the installer leaves."""
-    found = set()
-    for file in (folder / "appdata" / "products").glob("*.xml"):
-        match = re.fullmatch(r"(.+ \d+(?:\.\d+)+) \w+\.xml", file.name)
-        if match:
-            found.add(match[1])
-    return sorted(found)
-
-
 def lines_text(lines, most=20):
     lines = sorted(set(lines))
     more = f" and {len(lines) - most} more" if len(lines) > most else ""
@@ -458,9 +447,6 @@ def main():
         f"Time: {time.time() - begin:.0f} s",
         "The .m files of the MATLAB folder are "
         + ("unchanged." if unchanged else "CHANGED since the start."),
-        "",
-        "INSTALLED PRODUCTS",
-        *("  " + x for x in toolboxes_of(folder)),
         "",
     ]
     files = records[: len(names)]

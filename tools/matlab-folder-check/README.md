@@ -33,14 +33,8 @@ uv run tools/matlab-folder-check/matlab_folder_check.py "C:\Program Files\MATLAB
 ```
 
 It takes about 3 minutes on a Linux computer with 20 processor threads, and longer on Windows.
-The result is `tools/matlab-folder-check/results/R2026b-windows.txt`. Send it back as a
-commit on this branch:
-
-```powershell
-git add tools/matlab-folder-check/results
-git commit -m "chore: add the result of the folder check on Windows"
-git push origin matlab-folder-check
-```
+The result is `tools/matlab-folder-check/results/R2026b-windows.txt`, which then belongs on
+this branch. It does not list the installed products.
 
 To see first whether all works, add `--below toolbox/matlab/general` to the command. That
 takes less than a minute, and its result file ends in `-part.txt`, which git ignores.

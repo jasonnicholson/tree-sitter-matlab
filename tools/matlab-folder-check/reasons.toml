@@ -39,12 +39,12 @@ commit = "13186fd130"
 id = "code-template"
 kind = "code template"
 about = "rejected"
-path = '\.tpl\.m$'
+path = '\.tpl\.m$|/(codegen|tuning)_templates/'
 text = """
 The file is a pattern from which a tool makes a file. It has a placeholder where MATLAB
 wants a name, such as `{name}`, `$name` or two capital words in a row. MATLAB rejects it
 too, so an error is the right answer. A file that ends in `.tpl.m` and that all reject also
-counts as one."""
+counts as one, and so do the files in a folder `codegen_templates` or `tuning_templates`, which have names in `<` and `>`."""
 example = """
 function out = {theName}(in)
 out = in;
@@ -59,17 +59,37 @@ text = """
 The file is Objective-C, which also uses the ending `.m`. MATLAB rejects it too, so an
 error is the right answer."""
 
-# TO BE CONFIRMED from the first bytes of the files, on Windows.
 [[reason]]
 id = "matlab-runtime"
-kind = "not text, to be confirmed"
+kind = "not text"
 about = "rejected"
-path = '^mcr/'
-one_line = true
+one_line = "files that begin with V2MCC"
 text = """
-The folder `mcr` seems to hold the MATLAB Runtime, whose `.m` files are encrypted. `mtree`,
-`pcode` and the parser reject every one of them, nearly always at the first character. The
-result has one line for all of them."""
+A file of the MATLAB Runtime, in the folder `mcr`. After `V2MCC` and some numbers it holds
+bytes and no code. The result has one line for all of them."""
+example = "V2MCC1\u0001 = \u0002\n"
+
+[[reason]]
+id = "not-after-number"
+kind = "broken code"
+about = "rejected"
+text = """
+A `~` right after a number is no valid code. MATLAB rejects the file too, so an error is the
+right answer."""
+example = """
+r = 1~;
+"""
+
+[[reason]]
+id = "dollar-in-code"
+kind = "broken code"
+about = "rejected"
+text = """
+A line of code begins with `$`, which MATLAB does not know. It rejects the file too, so an
+error is the right answer. Whether the file is a template is not known."""
+example = """
+$a = 1;
+"""
 
 [[reason]]
 id = "class-hides-built-in-class"
@@ -141,6 +161,16 @@ text = """
 When `...` stands between a list of outputs and the `=` on the next line, and the lines
 end with CRLF, the parser gives an error. With LF it is right."""
 example = "[a, b] ...\r\n    = f(1);\r\n"
+
+[[reason]]
+id = "nul-starts-a-comment"
+kind = "parser bug"
+since = "1.0.0"
+about = "error"
+text = """
+For MATLAB a NUL byte outside of a string starts a comment that goes to the end of the line.
+The parser gives an error."""
+example = "x = 1;\u0000 y = 2;\nz = 3;\n"
 
 [[reason]]
 id = "parfor-option-is-an-expression"
@@ -249,7 +279,8 @@ since = "1.0.0"
 about = "tree"
 text = """
 An assignment to `name {index}`, with a blank before the brace, is read as a command.
-With a parenthesis in place of the brace the parser is right."""
+With a parenthesis in place of the brace the parser is right. When a `...` follows, the
+command also takes the next line."""
 example = """
 c {2} = 5;
 """
@@ -433,3 +464,14 @@ change = "both have an error"
 text = """
 Seen only in files with CRLF that have the error of continued-assignment-with-crlf. The
 error node covers another part of the file."""
+
+[[change]]
+id = "tab-after-caught-name"
+from = "1.3.5"
+to = "1.3.6"
+change = "nearer to MATLAB"
+nodes = "block"
+text = """
+The name after `catch` is the caught exception also when a tab follows it. Before, it was a
+statement in the block. It came with the fix for a command with a tab after its name
+(`6920003`, #183)."""

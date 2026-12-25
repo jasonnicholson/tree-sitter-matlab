@@ -18,6 +18,15 @@ def line_end(source, at):
     return found.start() if found else len(source)
 
 
+def statement_end(source, at):
+    """Give the end of a statement, which `...` takes to the next line."""
+    stop = line_end(source, at)
+    while re.search(rb"^[^%]*\.\.\.", source[at:stop]) and stop < len(source):
+        at = stop + 1 + (source[stop : stop + 2] == b"\r\n")
+        stop = line_end(source, at)
+    return stop
+
+
 def whole_numbers(facts, source):
     """Give the facts as they are when `1./x` is the number `1` and the operator `./`.
 
@@ -111,14 +120,9 @@ def regions(source, theirs, ours):
             after = AFTER_NAME.match(source, at)
             following = source[after.end() : after.end() + 1] if after else b""
             if following == b"{" and not after["dots"]:
-                found.append((at, line_end(source, at), "brace-index-after-blank"))
+                found.append((at, statement_end(source, at), "brace-index-after-blank"))
             elif after and after["dots"] and following == b".":
-                stop = line_end(source, at)
-                while (
-                    source[at:stop].rstrip().endswith(b"...")
-                    or b"..." in source[source.rfind(b"\n", 0, stop) + 1 : stop]
-                ):
-                    stop = line_end(source, stop + 1 + (source[stop : stop + 2] == b"\r\n"))
+                stop = statement_end(source, at)
                 found.append((at, stop, "member-after-continuation"))
         elif group == "call or index" and (
             ("matrix or cell", at) in of_matlab or ("parentheses", at) in of_matlab
@@ -156,6 +160,8 @@ def regions(source, theirs, ours):
 
 def rejected(source, line):
     """Name the cause when the line at which MATLAB stops shows it."""
+    if re.match(rb"V\dMCC\d", source):
+        return "matlab-runtime"
     if re.match(
         rb"\s*(?:#(?:ifn?def|include|import|if|define)\b|@(?:interface|implementation)\b)", source
     ):
@@ -166,6 +172,10 @@ def rejected(source, line):
         rb"\{\w+\}|\$\w+|function\s+[A-Z][A-Z_]+\s+\w+\s*\(", text
     ):
         return "code-template"
+    if re.match(rb"\s*\$", text):
+        return "dollar-in-code"
+    if re.search(rb"(?<![\w.])\d+(?:\.\d*)?~(?!=)", text):
+        return "not-after-number"
     return None
 
 
@@ -189,6 +199,9 @@ def only_parser_rejects(source, root, parser):
         other = CONTINUED_ASSIGNMENT.sub(lambda x: x[0].replace(b"\r\n", b"\n"), source)
         if not parser.parse(other).root_node.has_error:
             return "continued-assignment-with-crlf", places[0].start()
+    # A NUL starts a comment for MATLAB. Is there still an error when it does here?
+    if b"\0" in source and not parser.parse(source.replace(b"\0", b"%")).root_node.has_error:
+        return "nul-starts-a-comment", source.index(b"\0")
     line = source.rfind(b"\n", 0, at) + 1
     if PARFOR_OPTION.match(source, line):
         return "parfor-option-is-an-expression", line

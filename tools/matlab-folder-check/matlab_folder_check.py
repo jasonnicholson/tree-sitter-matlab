@@ -244,8 +244,11 @@ def known_files():
     """Read which file had which reason in the folders that were explained before."""
     found = {}
     versions = []
-    for table in sorted(HERE.glob("known-*.tsv")):
-        for line in table.read_text(encoding="utf-8").splitlines():
+    tables = {x: x.read_text(encoding="utf-8") for x in sorted(HERE.glob("known-*.tsv"))}
+    # The files and the products are not the same on each system, so the table of this one.
+    own = [x for x, text in tables.items() if f"# system: {platform.system()}\n" in text]
+    for table in own or tables:
+        for line in tables[table].splitlines():
             if line.startswith(VERSION_MARK):
                 versions.append(line.removeprefix(VERSION_MARK))
             elif line and not line.startswith("#"):
@@ -560,7 +563,7 @@ def main():
     short = {x for x in reasons if reasons[x].get("one_line")}
     for reason in sorted(short & {x[1] for x in rows}):
         count = sum(x[1] == reason for x in rows)
-        text.append(f"{reason}\tone line for all\t{count} files\t{reasons[reason]['path']}")
+        text.append(f"{reason}\tone line for all\t{count}\t{reasons[reason]['one_line']}")
     rows = [x for x in rows if x[1] not in short]
     for name, reason, state, detail in sorted(
         rows, key=lambda x: (x[1] is not None, x[1] or "", x[0])
@@ -573,7 +576,10 @@ def main():
     if arguments.write_known:
         lines = [f"{name}\t{reason}" for name, reason, _, _ in rows if reason]
         arguments.write_known.write_text(
-            "\n".join([VERSION_MARK + version, *sorted(set(lines))]) + "\n",
+            "\n".join(
+                [VERSION_MARK + version, f"# system: {platform.system()}", *sorted(set(lines))]
+            )
+            + "\n",
             encoding="utf-8",
             newline="\n",
         )

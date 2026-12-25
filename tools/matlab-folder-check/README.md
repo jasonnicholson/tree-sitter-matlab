@@ -14,8 +14,7 @@ not agree. Each discrepancy that we know has a reason.
 | `edits.py` | the test of edits |
 | `show.py` | shows why one file differs, for `--show` |
 | `reasons.toml` | the reasons, and for each parser bug a small example of our own |
-| `known-r2026b.tsv` | which file of MATLAB R2026b has which reason |
-| `open-r2026b-windows.txt` | the files of the Windows result that have no reason yet |
+| `known-r2026b-*.tsv` | which file of MATLAB R2026b has which reason, on Linux and on Windows |
 | `results/` | the result files, one for each release and system |
 
 No file here has code from MATLAB. The result file does not have any either: only paths
@@ -52,7 +51,7 @@ Options:
 - `--no-edits` leaves out the test of edits.
 - `--below toolbox/matlab` checks only this part.
 - `--out FILE` writes the result to another place.
-- `--write-known FILE` writes a table such as `known-r2026b.tsv`, to add a new release.
+- `--write-known FILE` writes a table such as `known-r2026b-linux.tsv`, to add a new release.
 
 The command writes nothing into the MATLAB folder, and checks at the end that no `.m` file
 there has changed. It runs no file of that folder: `mtree` reads text, and `pcode` works on
@@ -61,13 +60,14 @@ removed at the end. If a MATLAB fails, its message appears on the screen only.
 
 ## Read the result
 
-The top says whether the MATLAB is the same version as the one of `known-r2026b.tsv`,
-R2026b Update 4. With another update, other files can differ for that reason alone.
+The top says whether the MATLAB is the same version as the one of the table
+`known-r2026b-*.tsv` for this system, R2026b Update 4. With another update, other files can
+differ for that reason alone.
 
 Then look at `NEW, UNEXPLAINED`. It appears in three places: in the discrepancies, in the
 trees of the parsers, and at the end in the full list with the lines. Then:
 
-- `known file` means that `known-r2026b.tsv` has this file with this reason.
+- `known file` means that the table has this file with this reason.
 - `new file` means that the file is not in the table, but the discrepancy has a cause that
   we know.
 - `Known discrepancies that are gone` can come from another update of MATLAB.
@@ -87,7 +87,7 @@ file, a commit or an issue. It takes
 - paths in the MATLAB folder, relative and with `/`;
 - a file or a folder of your own, to check an example;
 - a folder in the MATLAB folder with `/` at the end, which only says how its files begin;
-- `@FILE`, a text file with one path on each line, such as `open-r2026b-windows.txt`.
+- `@FILE`, a text file with one path on each line.
 
 For each file it prints the first bytes, the encoding, the line ends and the unusual
 characters, what `mtree`, `pcode` and the parser say, the lines and the nodes at each
@@ -139,21 +139,6 @@ The comparison does not see:
   the statement or the row;
 - `.mlx`, `.mlapp` and `.p` files.
 
-## Result for MATLAB R2026b Update 4 on Windows
-
-172,626 files. The fixes change no tree here either. Of the 1,316 edits right before a `%{`,
-1.3.6 gives 9 wrong trees and both fixes give none. The open points:
-
-- 72,865 files in `mcr/`, a folder that the Linux computer does not have. All are rejected
-  by `mtree`, `pcode` and the parser. They are probably the encrypted files of the MATLAB
-  Runtime. To be confirmed.
-- The files in `open-r2026b-windows.txt`: 1 that only the parser rejects, 5 with another tree,
-  3 whose tree changed from 1.3.5 to 1.3.6, and 6 that all reject.
-
-34 files that end in `.tpl.m` are templates. One script uses its own name for a variable, which
-`pcode` does not allow. The two files with `import-not-allowed` depend on the installed
-products.
-
 ## Result for MATLAB R2026b Update 4 on Linux
 
 64,415 files. With both fixes:
@@ -192,12 +177,13 @@ A file can have more than one reason.
 | `member-after-continuation` | parser bug | 1 | 2 | 1.3.5 |
 | `comment-after-catch-name` | parser bug | 1 | 2 | 1.2.3 |
 
-Four more parser bugs are not in this folder:
+Five more parser bugs are not in this folder:
 
 | Reason | Kind | Since |
 | --- | --- | --- |
 | `continued-assignment-with-crlf` | parser bug, gives an error | 1.0.0 |
 | `parfor-option-is-an-expression` | parser bug, gives an error | 1.0.0 |
+| `nul-starts-a-comment` | parser bug, gives an error | 1.0.0 |
 | `power-from-the-right` | parser bug | 1.0.0 |
 | `form-feed-in-a-line` | parser bug | 1.0.0 |
 
@@ -241,3 +227,47 @@ Trees after an edit that are not the one of a fresh parse:
 The 5 of 1.3.6 are the bug that the edit fix is for. Of the 23 others, 16 are one older bug
 that changes only a range: after an edit, a `...` in a matrix can end at the line end and not
 after the indentation of the next line. The other 7 are in code that the edit made invalid.
+
+## Result for MATLAB R2026b Update 4 on Windows
+
+172,626 files, with a copy of the MATLAB Runtime in `mcr`.
+
+| Does it parse? | Files |
+| --- | --- |
+| MATLAB and the parser accept it | 99,689 |
+| MATLAB and the parser reject it | 72,936 |
+| Only the parser rejects it | 1 |
+
+- 72,865 of the rejected files are the ones in `mcr` that begin with `V2MCC`
+  (`matlab-runtime`). They hold no code. The other 272 `.m` files there are plain, and the
+  parser agrees with MATLAB on them.
+- The other 71 are 68 templates, 1 file in another language and 2 with broken code
+  (`not-after-number`, `dollar-in-code`).
+- The one that only the parser rejects ends with NUL bytes (`nul-starts-a-comment`).
+
+| Reason | Files on Linux | Files on Windows |
+| --- | --- | --- |
+| `and-or-before-comparison` | 1,221 | 2,255 |
+| `number-takes-the-point` | 680 | 1,252 |
+| `not-over-whole-argument` | 151 | 213 |
+| `sign-before-power` | 57 | 130 |
+| `transpose-before-power` | 17 | 32 |
+| `brace-index-after-blank` | 5 | 13 |
+| `method-named-end` | 10 | 12 |
+| `name-on-line-after-catch` | 3 | 6 |
+| `element-after-dotted-call` | 3 | 3 |
+| `comma-and-line-end-before-string` | 1 | 1 |
+| `member-after-continuation` | 1 | 1 |
+| `comment-after-catch-name` | 1 | 1 |
+| `nul-starts-a-comment` | 0 | 1 |
+
+The fixes change no tree here either. Of the 1,316 edits right before a `%{`, 1.3.6 gives 9
+wrong trees and both fixes give none. From 1.3.5 to 1.3.6, three trees came nearer to MATLAB:
+the name after `catch` with a tab after it (`tab-after-caught-name`).
+
+The run left 15 files without a reason. `--show` found the causes on that computer, and
+each was checked again on Linux with an example of our own. Two of them were gaps in this
+tool and no bug of the parser: `mtree` has no node for the title of a section (`%% Title`) in
+a cell, and `!command` is a statement. The rules changed after the run, so
+`results/R2026b-windows.txt` still has the counts of before. `known-r2026b-windows.tsv` has
+all the reasons.

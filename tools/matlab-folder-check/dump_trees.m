@@ -55,15 +55,18 @@ for i = first:last
             verdict = 'ok';
         catch failure
             % The message can quote the source, so only its identifier and line are kept.
+            % The path comes first, and its name can also look like `Line2`.
+            message = regexprep(failure.message, '^(Error: )?File: .*? (?=Line: )', '');
             verdict = strtrim([failure.identifier ' ' ...
-                char(regexp(failure.message, '(?<=[Ll]ine:? ?)\d+', 'match', 'once'))]);
-            if messages
-                % For --show, which only writes to the screen.
-                message = regexprep(failure.message, '\s+', ' ');
-            end
+                char(regexp(message, '(?<=[Ll]ine:? ?)\d+', 'match', 'once'))]);
+            % Only --show has it, which only writes to the screen.
+            message = regexprep(message, '\s+', ' ');
         end
     end
     rmdir(folder, 's');
+    if ~messages
+        message = '';
+    end
     fprintf(notes, '%d\t%s\t%s\t%s\n', i, wrong, verdict, message);
 end
 fclose('all');

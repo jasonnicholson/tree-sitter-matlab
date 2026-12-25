@@ -172,9 +172,7 @@ class Matlab:
                 log = (self.job / "log.txt").read_text(errors="replace")
                 raise RuntimeError(f"MATLAB does not answer:\n{log}")
             time.sleep(0.01)
-        # The message begins with the path of the copy.
-        path = re.compile(r"File: .*? (?=Line: )")
-        return [(x[2], x[3], path.sub("", x[4])) for x in trees.read_part(folder, 1)]
+        return [(x[2], x[3], x[4]) for x in trees.read_part(folder, 1)]
 
     def close(self):
         (self.job / "stop").touch()

@@ -31,6 +31,8 @@ CONDITIONS = {"IFHEAD", "ELSEIF", "WHILE", "SWITCH", "CASE"}
 SECTIONS = {"PROPERTIES", "METHODS", "EVENTS", "ENUMERATION"}
 # What mtree leaves out of the start of a method without a body.
 SIGNATURE = re.compile(rb"(?:\[\s*(?:\]\s*)?)?")
+# The title of a section. Alone on a line in a matrix or a cell, mtree has no node for it.
+SECTION = re.compile(rb"%%(?=[ \t\r\n]|$)")
 IDENTIFIER = re.compile(rb"[A-Za-z]\w*")
 
 
@@ -98,7 +100,9 @@ def of_mtree(source, kinds, rows):
         elif kind == "CHARVECTOR":
             add(("command argument" if above == "DCALL" else "string", "", at, at + size))
         elif kind == "BANG":
-            add(("shell command", "", at))
+            # All of the line belongs to it, but the parser leaves out blanks at the end.
+            add(("shell command", "", at, at + len(source[at : at + size].rstrip())))
+            add(("statement", "", at))
         elif kind in ("COMMENT", "BLKCOM"):
             for place in comment_lines(source, at, max(at + size, last if kind == "BLKCOM" else 0)):
                 add(("comment", "", place))
@@ -188,6 +192,20 @@ def walk(node):
             above.pop()
 
 
+def is_section_in_brackets(source, place, comment):
+    """Say whether a line of a comment is the title of a section, in a matrix or a cell."""
+    if not SECTION.match(source, place) or source.startswith(b"%{", comment.start_byte):
+        return False
+    if source[source.rfind(b"\n", 0, place) + 1 : place].strip():
+        return False
+    above = comment.parent
+    while above is not None and above.type not in BODIES:
+        if above.type in ("matrix", "cell"):
+            return True
+        above = above.parent
+    return False
+
+
 OPERATOR_NODES = {"binary_operator", "boolean_operator", "comparison_operator"}
 COMPOUND = {
     "if_statement": "if", "switch_statement": "switch", "while_statement": "while",
@@ -256,7 +274,8 @@ def of_tree(source, root):
                 add(("member", "EVENTS", start))
         elif kind == "command_name":
             if source[start : start + 1] == b"!":
-                add(("shell command", "", start))
+                last = start + len(source[start : parent.end_byte].rstrip())
+                add(("shell command", "", start, last))
                 continue
             for part in IDENTIFIER.finditer(source, start, end):
                 add(("name", "", part.start(), part.end()))
@@ -273,7 +292,8 @@ def of_tree(source, root):
             add(("string", "", start, end))
         elif kind == "comment":
             for place in comment_lines(source, start, end):
-                add(("comment", "", place))
+                if not is_section_in_brackets(source, place, node):
+                    add(("comment", "", place))
         elif kind == "spread_operator":
             add(("colon", "", start))
         elif kind == "range":

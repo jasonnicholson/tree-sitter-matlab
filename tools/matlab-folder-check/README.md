@@ -1,0 +1,208 @@
+# Compare the parser with MATLAB on a whole MATLAB folder
+
+This tool is for this fork only. It parses each `.m` file of a MATLAB folder with
+tree-sitter-matlab and with MATLAB's own parsers, and reports each place where the two do
+not agree. Each discrepancy that we know has a reason.
+
+| File | Content |
+| --- | --- |
+| `matlab_folder_check.py` | the command |
+| `dump_trees.m` | the part that MATLAB runs |
+| `facts.py` | what is compared |
+| `explain.py` | finds the known cause of a discrepancy |
+| `edits.py` | the test of edits |
+| `reasons.toml` | the reasons, and for each parser bug a small example of our own |
+| `known-r2026b.tsv` | which file of MATLAB R2026b has which reason |
+| `results/` | the result files, one for each release and system |
+
+No file here has code from MATLAB. The result file does not have any either: only paths
+relative to the MATLAB folder, line numbers and names of reasons.
+
+## Run it
+
+You need [uv](https://docs.astral.sh/uv/), git, a MATLAB that starts, and a full clone of
+this fork. A C compiler is not needed: `uv` gets one as a Python package. The command needs
+about 5 GB in the folder for temporary files and removes them at the end.
+
+On Windows, in PowerShell, with your own MATLAB folder:
+
+```powershell
+git clone --branch matlab-folder-check https://github.com/jasonnicholson/tree-sitter-matlab.git tree-sitter-matlab-check
+cd tree-sitter-matlab-check
+uv run tools/matlab-folder-check/matlab_folder_check.py "C:\Program Files\MATLAB\R2026b"
+```
+
+It takes about 3 minutes on a Linux computer with 20 processor threads, and longer on Windows.
+The result is `tools/matlab-folder-check/results/R2026b-windows.txt`. Send it back as a
+commit on this branch:
+
+```powershell
+git add tools/matlab-folder-check/results
+git commit -m "chore: add the result of the folder check on Windows"
+git push origin matlab-folder-check
+```
+
+To see first whether all works, add `--below toolbox/matlab/general` to the command. That
+takes less than a minute, and its result file ends in `-part.txt`, which git ignores.
+
+Options:
+
+- `--processes 4` starts fewer MATLABs at the same time. The default is half of the
+  processor threads, 8 at most. Each needs 1 to 2 GB of memory.
+- `--temp D:\temp` puts the temporary files somewhere else.
+- `--commits 057bdcc339 65fba6d` compares other parsers, the oldest first. The last one is
+  compared with MATLAB.
+- `--no-edits` leaves out the test of edits.
+- `--below toolbox/matlab` checks only this part.
+- `--out FILE` writes the result to another place.
+- `--write-known FILE` writes a table such as `known-r2026b.tsv`, to add a new release.
+
+The command writes nothing into the MATLAB folder, and checks at the end that no `.m` file
+there has changed. It runs no file of that folder: `mtree` reads text, and `pcode` works on
+a copy in the temporary folder, which is never on the path of MATLAB. The copies are
+removed at the end. If a MATLAB fails, its message appears on the screen only.
+
+## Read the result
+
+The top says whether the MATLAB is the same version as the one of `known-r2026b.tsv`,
+R2026b Update 4. With another update, other files can differ for that reason alone.
+
+Then look at `NEW, UNEXPLAINED`. It appears in three places: in the discrepancies, in the
+trees of the parsers, and at the end in the full list with the lines. Then:
+
+- `known file` means that `known-r2026b.tsv` has this file with this reason.
+- `new file` means that the file is not in the table, but the discrepancy has a cause that
+  we know.
+- `Known discrepancies that are gone` can come from another update of MATLAB.
+  `other-class-rule` can also come and go by itself.
+- `farther from MATLAB` and `new error` are steps back between two parsers. They are always
+  listed with their files.
+
+## The branches
+
+This branch has both fixes, the generated parser and this tool. It is not for upstream. The
+fixes are on branches of their own, each cut from upstream's `main`:
+
+- `fix/block-comment-mark-after-percent`: a `%{` or `%}` after other text on its line, inside
+  a block comment, is text.
+- `fix/block-comment-after-an-edit`: an edited tree gets the comments of a fresh parse.
+
+## What is compared
+
+1. Does the file parse? `mtree` (the parser of the Code Analyzer), `pcode` (the parser that
+   runs code) and tree-sitter-matlab each say yes or no.
+2. When all say yes, does the tree say the same? Both trees become a list of facts with
+   byte offsets: names, numbers, strings, each line of each comment, operators with their
+   operands, calls and indices, matrices with rows and elements, commands with their
+   arguments, statements, conditions, blocks from the keyword to the `end`, functions with
+   inputs and outputs, methods, properties, events and enumeration members.
+   When only the parser rejects a file, that is a discrepancy too.
+3. Did the parser change? The full trees of six parsers are compared, each with the next:
+   1.3.1 (the release before our first fix), 1.3.5, 1.3.6, only the fix for the tree after
+   an edit, only the fix for marks in block comments, and both fixes.
+4. Is the tree after an edit the one of a fresh parse? An editor gives the parser its old
+   tree and the place of an edit. For 1.3.5, 1.3.6 and both fixes, each file gets one
+   deletion and one insertion at a random place. A file with a block comment gets six more
+   right before a `%{`. The places are the same in each run.
+
+The comparison does not see:
+
+- commas and semicolons: how many arguments a call has, and whether a statement prints;
+- the attributes in parentheses after `properties`, `methods` and `classdef`, the
+  superclasses, and which part of an `arguments` or `properties` line is size, class,
+  validator or default value;
+- what is inside of a string, such as escape sequences;
+- the names that the grammar gives to nodes and fields;
+- the tree of a file that MATLAB rejects;
+- a second misreading in a statement that already has a known one. For the reasons about
+  operators this holds for operators that share operands. For the other reasons it holds for
+  the statement or the row;
+- `.mlx`, `.mlapp` and `.p` files.
+
+## Result for MATLAB R2026b Update 4 on Linux
+
+64,415 files. With both fixes:
+
+| Does it parse? | Files |
+| --- | --- |
+| MATLAB and the parser accept it | 64,384 |
+| MATLAB and the parser reject it | 31 |
+| Only one of them rejects it | 0 |
+
+So no file has a syntax that is deprecated or removed and that only one of the two still
+accepts. `pcode` refuses 26 of the accepted files by a rule beyond the syntax.
+
+1,927 of the accepted files have a tree without an error that is not what MATLAB reads.
+A file can have more than one reason.
+
+| Reason | Kind | Files | Places | Since |
+| --- | --- | --- | --- | --- |
+| `code-template` | code template | 30 | 30 | |
+| `other-language` | not MATLAB | 1 | 1 | |
+| `class-hides-built-in-class` | rule beyond the syntax | 17 | 17 | |
+| `class-without-its-package` | rule beyond the syntax | 3 | 3 | |
+| `class-name-is-not-file-name` | rule beyond the syntax | 3 | 3 | |
+| `import-not-allowed` | rule beyond the syntax | 2 | 2 | |
+| `other-class-rule` | rule beyond the syntax | 1 | 1 | |
+| `and-or-before-comparison` | parser bug | 1,221 | 2,852 | 1.0.0 |
+| `number-takes-the-point` | parser bug | 680 | 1,475 | 1.0.0 |
+| `not-over-whole-argument` | parser bug | 151 | 252 | 1.0.0 |
+| `sign-before-power` | parser bug | 57 | 127 | 1.0.0 |
+| `transpose-before-power` | parser bug | 17 | 21 | 1.0.0 |
+| `method-named-end` | parser bug | 10 | 10 | 1.2.3 |
+| `brace-index-after-blank` | parser bug | 5 | 12 | 1.0.0 |
+| `element-after-dotted-call` | parser bug | 3 | 5 | 1.3.0 |
+| `name-on-line-after-catch` | parser bug | 3 | 3 | 1.2.3 |
+| `comma-and-line-end-before-string` | parser bug | 1 | 6 | 1.0.0 |
+| `member-after-continuation` | parser bug | 1 | 2 | 1.3.5 |
+| `comment-after-catch-name` | parser bug | 1 | 2 | 1.2.3 |
+
+Four more parser bugs are not in this folder:
+
+| Reason | Kind | Since |
+| --- | --- | --- |
+| `continued-assignment-with-crlf` | parser bug, gives an error | 1.0.0 |
+| `parfor-option-is-an-expression` | parser bug, gives an error | 1.0.0 |
+| `power-from-the-right` | parser bug | 1.0.0 |
+| `form-feed-in-a-line` | parser bug | 1.0.0 |
+
+Nearly all files here have LF. The first one came up in a test with a copy of the whole
+folder in which all line ends were changed to CRLF: 205 files that parse with LF gave an
+error, all with this cause. The other files had the same discrepancies as with LF.
+
+For the reasons about operators, a place is an operator that got other operands. "Since" is
+the first release that shows the bug on our example. `reasons.toml` explains each reason.
+Every example was checked with MATLAB, and the command checks them again in each run.
+
+| Trees of the parsers | Files that differ | Why |
+| --- | --- | --- |
+| 1.3.1 to 1.3.5 | 4,773 | |
+| | 4,733 | an error is gone: a last line without a line end, or an empty `{}` validator |
+| | 27 | files that MATLAB rejects too, the error covers another part |
+| | 10 | comment lines with CRLF now are one comment, as with LF |
+| | 2 | `1 + ~a:2:b` now is a range, as in MATLAB |
+| | 1 | a step back: `member-after-continuation`, from the fix of #180 |
+| 1.3.5 to 1.3.6 | 186 | the unnamed line end after the `end` of a nested function is no node any more |
+| 1.3.6 to only the edit fix | 0 | |
+| only the edit fix to only the block comment fix | 0 | |
+| only the block comment fix to both | 0 | |
+
+The fixes change no tree in this folder, also not in the copy with CRLF. So the folder shows
+that they break nothing here. That they work is shown by their own tests.
+
+**No real file has the case of the form feed.** The fix for block comments also ends a line
+at a form feed and at a vertical tab, as MATLAB does. None of the 64,415 files here has one of
+these characters, and none of the 23,590 files of the open source projects that we test
+with. Only generated files, which we compared with MATLAB, and a corpus test cover it.
+
+Trees after an edit that are not the one of a fresh parse:
+
+| Edits | Number | 1.3.5 | 1.3.6 | Both fixes |
+| --- | --- | --- | --- | --- |
+| Before a block | 959 | 0 | 5 | 0 |
+| Deletions | 64,283 | 8 | 8 | 8 |
+| Insertions | 64,415 | 15 | 15 | 15 |
+
+The 5 of 1.3.6 are the bug that the edit fix is for. Of the 23 others, 16 are one older bug
+that changes only a range: after an edit, a `...` in a matrix can end at the line end and not
+after the indentation of the next line. The other 7 are in code that the edit made invalid.

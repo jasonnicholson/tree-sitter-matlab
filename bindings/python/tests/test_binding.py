@@ -75,3 +75,39 @@ class TestLanguage(TestCase):
                 ((8, 0), (8, 14)),
             ],
         )
+
+    def test_edit_before_a_block_comment(self):
+        def point(source, offset):
+            before = source[:offset]
+            return before.count(b"\n"), offset - (before.rfind(b"\n") + 1)
+
+        def nodes(node):
+            yield node.type, node.start_byte, node.end_byte
+            for child in node.children:
+                yield from nodes(child)
+
+        parser = tree_sitter.Parser(tree_sitter.Language(tree_sitter_matlab.language()))
+        block = b"%{\nb\n%}\n"
+        # Source, start and end of the deleted text, inserted text.
+        edits = [
+            (b"y = 1;\na\n" + block, 6, 9, b""),
+            (b"y = 1;\r\na\r\n  " + block, 6, 11, b""),
+            (b"a\ny = 1 ...\n" + block, 1, 12, b""),
+            (b"y = 1; " + block, 6, 7, b"\n"),
+        ]
+        for source, start, end, text in edits:
+            with self.subTest(source=source, start=start, end=end, text=text):
+                edited = source[:start] + text + source[end:]
+                tree = parser.parse(source)
+                tree.edit(
+                    start,
+                    end,
+                    start + len(text),
+                    point(source, start),
+                    point(source, end),
+                    point(edited, start + len(text)),
+                )
+                self.assertEqual(
+                    list(nodes(parser.parse(edited, tree).root_node)),
+                    list(nodes(parser.parse(edited).root_node)),
+                )

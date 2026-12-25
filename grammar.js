@@ -67,10 +67,17 @@ module.exports = grammar({
     $._eof,
     $._unclosed_block_comment,
     $._block_comment_end,
+    $._before_block_comment,
     $.error_sentinel,
   ],
 
-  extras: ($) => [/\s/, $.comment, $.line_continuation, $._unclosed_comment],
+  extras: ($) => [
+    /\s/,
+    $.comment,
+    $.line_continuation,
+    $._unclosed_comment,
+    $._before_block_comment,
+  ],
 
   rules: {
     source_file: ($) =>

@@ -42,6 +42,7 @@ enum TokenType {
     EOF_TOKEN,
     UNCLOSED_BLOCK_COMMENT,
     BLOCK_COMMENT_END,
+    BEFORE_BLOCK_COMMENT,
     ERROR_SENTINEL,
 };
 
@@ -52,7 +53,7 @@ typedef struct
     bool is_shell_scape;
     char string_delimiter;
     bool generate_entry_delimiter;
-    bool is_after_indentation;
+    bool is_line_start;
 } Scanner;
 
 static const char* const keywords[] = {
@@ -141,11 +142,16 @@ static inline int skip_whitespaces(TSLexer* lexer, uint32_t* count)
     // 0b001 -> something skipped
     // 0b010 -> newline skipped
     // 0b100 -> newline was at the end of skipped sequence
+    // 0b1000 -> the last newline was a \n, which sets the column to 0
     int skipped = 0;
     while (!lexer->eof(lexer) && iswspace(lexer->lookahead)) {
-        skipped &= 0b011;
+        skipped &= 0b1011;
         if (lexer->lookahead == '\n' || lexer->lookahead == '\r') {
-            skipped |= 0b111;
+            if ((skipped & 2) == 0) {
+                // The place of a BEFORE_BLOCK_COMMENT. All other tokens mark their own end.
+                lexer->mark_end(lexer);
+            }
+            skipped = lexer->lookahead == '\n' ? 0b1111 : 0b0111;
         } else {
             skipped |= 0b001;
         }
@@ -170,22 +176,21 @@ static inline int consume_whitespaces(TSLexer* lexer)
     return skipped;
 }
 
-static inline void consume_whitespaces_once(TSLexer* lexer)
+// Returns whether it took a \n, which sets the column to 0.
+static inline bool consume_whitespaces_once(TSLexer* lexer)
 {
     while (!lexer->eof(lexer) && iswspace(lexer->lookahead)) {
         if (lexer->lookahead == '\r') {
             advance(lexer);
-            if (lexer->lookahead == '\n') {
-                advance(lexer);
-            }
-            break;
+            return consume_char('\n', lexer);
         }
         if (lexer->lookahead == '\n') {
             advance(lexer);
-            break;
+            return true;
         }
         advance(lexer);
     }
+    return false;
 }
 
 void* tree_sitter_matlab_external_scanner_create()
@@ -209,7 +214,7 @@ unsigned tree_sitter_matlab_external_scanner_serialize(void* payload, char* buff
     buffer[2] = (char) scanner->is_shell_scape;
     buffer[3] = scanner->string_delimiter;
     buffer[4] = (char) scanner->generate_entry_delimiter;
-    buffer[5] = (char) scanner->is_after_indentation;
+    buffer[5] = (char) scanner->is_line_start;
     return 6;
 }
 
@@ -225,7 +230,7 @@ void tree_sitter_matlab_external_scanner_deserialize(
         scanner->is_shell_scape = buffer[2];
         scanner->string_delimiter = buffer[3];
         scanner->generate_entry_delimiter = buffer[4];
-        scanner->is_after_indentation = buffer[5];
+        scanner->is_line_start = buffer[5];
     }
 }
 
@@ -243,11 +248,13 @@ static bool scan_comment(
     bool entry_delimiter,
     bool ctranspose,
     int skipped,
-    bool line_start)
+    bool line_start,
+    bool is_error)
 {
-    lexer->mark_end(lexer);
-
     const bool percent = lexer->lookahead == '%';
+    if (!percent) {
+        lexer->mark_end(lexer);
+    }
     const bool line_continuation = lexer->lookahead == '.' && consume_char('.', lexer)
                                    && consume_char('.', lexer) && consume_char('.', lexer);
     const bool block = percent && consume_char('%', lexer) && consume_char('{', lexer);
@@ -281,7 +288,7 @@ static bool scan_comment(
         lexer->result_symbol = LINE_CONTINUATION;
 
         // The token took the indentation of the next line, a comment there still starts it.
-        scanner->is_after_indentation = lexer->lookahead == '%';
+        scanner->is_line_start = lexer->lookahead == '%';
 
         const bool is_alpha = iswalpha(lexer->lookahead);
         const bool is_digit = iswdigit(lexer->lookahead);
@@ -306,14 +313,25 @@ static bool scan_comment(
     }
 
     if (block) {
-        if (skipped & 2) {
-            return false;
-        }
-
         // If it has things on the same line, before or after it, it's not a block, just a comment
         while (!lexer->eof(lexer) && iswspace_matlab(lexer->lookahead)) {
             advance(lexer);
         }
+
+        if (skipped & 2) {
+            // The line end is a token of its own and comes first. An empty token before it notes in
+            // the state that the `%{` starts its line. If an edit takes the line end away, the
+            // empty token goes too, the state is another one, and the parser does not use the old
+            // comment again. During error recovery, an empty token would only be in the way.
+            const bool alone = lexer->lookahead == '\n' || lexer->lookahead == '\r';
+            if (line_start || !alone || (skipped & 8) == 0 || is_error) {
+                return false;
+            }
+            scanner->is_line_start = true;
+            lexer->result_symbol = BEFORE_BLOCK_COMMENT;
+            return true;
+        }
+
         if (!line_start || (!consume_char('\n', lexer) && !consume_char('\r', lexer))) {
             consume_comment_line(lexer);
             lexer->result_symbol = COMMENT;
@@ -371,8 +389,13 @@ static bool scan_comment(
             }
         } else {
             lexer->result_symbol = LINE_CONTINUATION;
-            consume_whitespaces_once(lexer);
+            const bool is_new_line = consume_whitespaces_once(lexer);
             lexer->mark_end(lexer);
+            // As in a matrix, note in the state that a comment starts its line.
+            while (is_blank(lexer->lookahead)) {
+                advance(lexer);
+            }
+            scanner->is_line_start = is_new_line && lexer->lookahead == '%';
             return true;
         }
 
@@ -383,7 +406,7 @@ static bool scan_comment(
         }
 
         if (lexer->lookahead == '%') {
-            return scan_comment(scanner, lexer, false, false, 0, true);
+            return scan_comment(scanner, lexer, false, false, 0, true, false);
         }
 
         return true;
@@ -794,7 +817,7 @@ static bool scan_command_argument(Scanner* scanner, TSLexer* lexer)
                 lexer->mark_end(lexer);
                 return true;
             }
-            return scan_comment(scanner, lexer, false, false, 0, false);
+            return scan_comment(scanner, lexer, false, false, 0, false, false);
         }
 
         // Line continuation
@@ -1220,8 +1243,8 @@ bool tree_sitter_matlab_external_scanner_scan(void* payload, TSLexer* lexer, con
     }
 
     if (scanner->string_delimiter == 0) {
-        const bool is_after_indentation = scanner->is_after_indentation;
-        scanner->is_after_indentation = false;
+        const bool is_line_start = scanner->is_line_start;
+        scanner->is_line_start = false;
 
         uint32_t skipped_count = 0;
         int skipped = skip_whitespaces(lexer, &skipped_count);
@@ -1239,15 +1262,17 @@ bool tree_sitter_matlab_external_scanner_scan(void* payload, TSLexer* lexer, con
         if ((scanner->line_continuation || !scanner->is_inside_command) && valid_symbols[COMMENT]
             && (lexer->lookahead == '%' || ((skipped & 2) == 0 && lexer->lookahead == '.'))) {
             const bool line_start = lexer->lookahead == '%'
-                                    && (is_after_indentation
-                                        || lexer->get_column(lexer) == skipped_count);
+                                    && (is_line_start
+                                        || ((skipped & 2) == 0
+                                            && lexer->get_column(lexer) == skipped_count));
             return scan_comment(
                 scanner,
                 lexer,
                 valid_symbols[ENTRY_DELIMITER],
                 valid_symbols[CTRANSPOSE],
                 skipped,
-                line_start);
+                line_start,
+                valid_symbols[ERROR_SENTINEL]);
         }
 
         if (!scanner->is_inside_command) {

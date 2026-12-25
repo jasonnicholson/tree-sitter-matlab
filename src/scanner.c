@@ -236,6 +236,30 @@ static inline void consume_comment_line(TSLexer* lexer)
     }
 }
 
+// Inside of a block comment, MATLAB also ends a line at a form feed or a vertical tab.
+static inline bool is_block_line_end(const uint32_t chr)
+{
+    return chr == '\n' || chr == '\r' || chr == '\f' || chr == '\v';
+}
+
+static inline void consume_block_line(TSLexer* lexer)
+{
+    while (!is_block_line_end(lexer->lookahead) && !lexer->eof(lexer)) {
+        advance(lexer);
+    }
+}
+
+// Returns whether a line ended.
+static inline bool consume_block_whitespaces(TSLexer* lexer)
+{
+    bool ended = false;
+    while (iswspace_matlab(lexer->lookahead) || is_block_line_end(lexer->lookahead)) {
+        ended = ended || is_block_line_end(lexer->lookahead);
+        advance(lexer);
+    }
+    return ended;
+}
+
 // NOLINTNEXTLINE(*misc-no-recursion)
 static bool scan_comment(
     Scanner* scanner,
@@ -327,28 +351,26 @@ static bool scan_comment(
         // Otherwise, find the matching closing block. A delimiter must be alone on its
         // line, and the end of the file also ends a line.
         int level = 1;
-        while (!lexer->eof(lexer)) {
-            consume_whitespaces(lexer);
+        while (level > 0 && !lexer->eof(lexer)) {
+            consume_block_whitespaces(lexer);
             if (consume_char('%', lexer)) {
-                // The token ends here if the block is still open at the end of the file.
-                lexer->mark_end(lexer);
                 if (consume_char('{', lexer)) {
+                    // The token ends here if the block is still open at the end of the file.
                     lexer->mark_end(lexer);
-                    if ((consume_whitespaces(lexer) & 2) || lexer->eof(lexer)) {
+                    if (consume_block_whitespaces(lexer) || lexer->eof(lexer)) {
                         level++;
+                        continue;
                     }
                 } else if (consume_char('}', lexer)) {
                     lexer->mark_end(lexer);
-                    if ((consume_whitespaces(lexer) & 2) || lexer->eof(lexer)) {
+                    if (consume_block_whitespaces(lexer) || lexer->eof(lexer)) {
                         level--;
+                        continue;
                     }
                 }
-                if (level == 0) {
-                    break;
-                }
-                continue;
             }
-            consume_comment_line(lexer);
+            // Not a delimiter: the rest of the line is text, even if it ends in one, as in `% %}`.
+            consume_block_line(lexer);
             lexer->mark_end(lexer);
         }
 

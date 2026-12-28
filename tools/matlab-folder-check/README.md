@@ -13,6 +13,7 @@ not agree. Each discrepancy that we know has a reason.
 | `explain.py` | finds the known cause of a discrepancy |
 | `edits.py` | the test of edits |
 | `show.py` | shows why one file differs, for `--show` |
+| `scan_drive.py`, `check_examples.py` | the same comparison for other codebases, see [SCAN.md](SCAN.md) and [EXAMPLES.md](EXAMPLES.md) |
 | `reasons.toml` | the reasons, and for each parser bug a small example of our own |
 | `known-r2026b-*.tsv` | which file of MATLAB R2026b has which reason, on Linux and on Windows |
 | `results/` | the result files, one for each release and system |

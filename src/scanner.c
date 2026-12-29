@@ -634,7 +634,11 @@ static bool is_dotted_command(TSLexer* lexer)
     return true;
 }
 
-static bool scan_command(Scanner* scanner, TSLexer* lexer, const bool* valid_symbols)
+static bool scan_command(
+    Scanner* scanner,
+    TSLexer* lexer,
+    const bool* valid_symbols,
+    const bool is_catch_identifier)
 {
     // Special case: shell escape
     if (lexer->lookahead == '!') {
@@ -740,7 +744,7 @@ skip_command_check:
     // pwd;
     // pwd,
     if (is_eol(lexer->lookahead) || lexer->eof(lexer)) {
-        lexer->result_symbol = valid_symbols[CATCH_IDENTIFIER] ? CATCH_IDENTIFIER : COMMAND_NAME;
+        lexer->result_symbol = is_catch_identifier ? CATCH_IDENTIFIER : COMMAND_NAME;
         return true;
     }
 
@@ -755,7 +759,7 @@ skip_command_check:
     const int skipped = consume_whitespaces(lexer);
     if (skipped & 2) {
         // `catch e `
-        if (valid_symbols[CATCH_IDENTIFIER]) {
+        if (is_catch_identifier) {
             lexer->result_symbol = CATCH_IDENTIFIER;
             return true;
         }
@@ -804,7 +808,7 @@ skip_command_check:
 
         // Anything else goes on with the statement: after `name ...`, MATLAB never reads a
         // command, so `q ...` and `-1` on the next line are `q - 1`.
-        if (!valid_symbols[CATCH_IDENTIFIER]) {
+        if (!is_catch_identifier) {
             lexer->result_symbol = IDENTIFIER;
             return true;
         }
@@ -823,7 +827,7 @@ skip_command_check:
     // Check for end-of-line again, since it may be that the user just put a
     // space at the end, like `pwd ;`
     if (is_eol(lexer->lookahead) || lexer->eof(lexer) || lexer->lookahead == '%') {
-        if (valid_symbols[CATCH_IDENTIFIER] && (skipped & 4) == 0) {
+        if (is_catch_identifier && (skipped & 4) == 0) {
             lexer->result_symbol = CATCH_IDENTIFIER;
             return true;
         }
@@ -1558,7 +1562,10 @@ bool tree_sitter_matlab_external_scanner_scan(void* payload, TSLexer* lexer, con
             if (valid_symbols[COMMAND_NAME]) {
                 scanner->is_inside_command = false;
                 scanner->is_shell_scape = false;
-                return scan_command(scanner, lexer, valid_symbols);
+                // The name of the caught exception must be on the line of `catch`.
+                const bool is_catch_identifier = valid_symbols[CATCH_IDENTIFIER]
+                                                 && (skipped & 2) == 0;
+                return scan_command(scanner, lexer, valid_symbols, is_catch_identifier);
             }
 
             if (valid_symbols[IDENTIFIER] && (skipped & 2) == 0) {

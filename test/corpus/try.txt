@@ -110,3 +110,51 @@ end
     (catch_clause
       (identifier)
       (comment))))
+
+================================================================================
+Try Statement: Name on the Line After Catch
+================================================================================
+
+try
+  first
+catch
+  second
+end
+try
+  first
+catch
+  % a comment
+  sca;
+end
+try, first, catch
+  third
+end
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (try_statement
+    (block
+      (command
+        (command_name)))
+    (catch_clause
+      (block
+        (command
+          (command_name)))))
+  (try_statement
+    (block
+      (command
+        (command_name)))
+    (catch_clause
+      (comment)
+      (block
+        (command
+          (command_name)))))
+  (try_statement
+    (block
+      (command
+        (command_name)))
+    (catch_clause
+      (block
+        (command
+          (command_name))))))

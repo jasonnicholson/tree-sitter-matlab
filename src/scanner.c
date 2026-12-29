@@ -1546,6 +1546,12 @@ bool tree_sitter_matlab_external_scanner_scan(void* payload, TSLexer* lexer, con
 
             if ((valid_symbols[SINGLE_QUOTE_STRING_START] && lexer->lookahead == '\'')
                 || (valid_symbols[DOUBLE_QUOTE_STRING_START] && lexer->lookahead == '"')) {
+                // In a matrix or cell, after `"a",`, a line end before the string ends the row:
+                // it is a token of its own. Only a statement can start with a string after it.
+                if ((skipped & 2) && !valid_symbols[COMMAND_NAME]
+                    && !valid_symbols[ERROR_SENTINEL]) {
+                    return false;
+                }
                 return scan_string_open(scanner, lexer);
             }
 

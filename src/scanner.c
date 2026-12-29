@@ -250,6 +250,8 @@ void tree_sitter_matlab_external_scanner_deserialize(
     unsigned length)
 {
     Scanner* scanner = (Scanner*) payload;
+    // Start from an empty state: there is none at the start of a parse, or one of another length.
+    memset(scanner, 0, sizeof(Scanner));
     if (length != STATE_SIZE) {
         return;
     }

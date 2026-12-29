@@ -16,9 +16,9 @@ const PREC = {
   or: 10,
   and: 11,
   not: 12,
-  compare: 13,
-  bitwise_or: 14,
-  bitwise_and: 15,
+  bitwise_or: 13,
+  bitwise_and: 14,
+  compare: 15,
   xor: 16,
   shift: 17,
   plus: 18,
@@ -30,6 +30,27 @@ const PREC = {
   member: 24,
 };
 
+// The binary operators but `&` and `|`. These bind more tightly than `:` and the comparisons.
+const ARITHMETIC = [
+  [prec.left, '+', PREC.plus],
+  [prec.left, '.+', PREC.plus],
+  [prec.left, '-', PREC.plus],
+  [prec.left, '.-', PREC.plus],
+  [prec.left, '*', PREC.times],
+  [prec.left, '.*', PREC.times],
+  [prec.left, '/', PREC.times],
+  [prec.left, './', PREC.times],
+  [prec.left, '\\', PREC.times],
+  [prec.left, '.\\', PREC.times],
+  [prec.right, '^', PREC.power],
+  [prec.right, '.^', PREC.power],
+];
+// `&` and `|` bind less tightly than the comparisons.
+const BITWISE = [
+  [prec.left, '|', PREC.bitwise_or],
+  [prec.left, '&', PREC.bitwise_and],
+];
+
 module.exports = grammar({
   name: 'matlab',
 
@@ -38,7 +59,6 @@ module.exports = grammar({
     [$.field_expression],
     [$.range],
     [$.block],
-    [$._index_range],
     [$._index_arguments],
     [$.function_call, $._function_call_with_keywords],
     [$.block, $._functionless_block],
@@ -132,6 +152,7 @@ module.exports = grammar({
     _expression: ($) =>
       choice(
         $.binary_operator,
+        alias($._bitwise_operator, $.binary_operator),
         $.boolean_operator,
         $.cell,
         $.comparison_operator,
@@ -158,6 +179,7 @@ module.exports = grammar({
         1,
         choice(
           $.binary_operator,
+          alias($._bitwise_operator, $.binary_operator),
           $.boolean_operator,
           $.cell,
           $.comparison_operator,
@@ -174,40 +196,39 @@ module.exports = grammar({
         ),
       ),
 
-    binary_operator: ($) => {
-      const table = [
-        [prec.left, '+', PREC.plus],
-        [prec.left, '.+', PREC.plus],
-        [prec.left, '-', PREC.plus],
-        [prec.left, '.-', PREC.plus],
-        [prec.left, '*', PREC.times],
-        [prec.left, '.*', PREC.times],
-        [prec.left, '/', PREC.times],
-        [prec.left, './', PREC.times],
-        [prec.left, '\\', PREC.times],
-        [prec.left, '.\\', PREC.times],
-        [prec.right, '^', PREC.power],
-        [prec.right, '.^', PREC.power],
-        [prec.left, '|', PREC.bitwise_or],
-        [prec.left, '&', PREC.bitwise_and],
-      ];
-
-      return choice(
-        // @ts-ignore
-        ...table.map(([fn, operator, precedence]) =>
-          fn(
-            precedence,
-            seq(
-              field('left', choice($._binary_expression, $.end_keyword)),
-              // @ts-ignore
-              operator,
-              field('right', $._binary_expression),
-            ),
-          ),
+    // An operand of an arithmetic operator is no comparison and no `&` or `|`, also where the
+    // parser tries more than one reading: `2-1:2 == 1:2` is `((2-1):2) == (1:2)`.
+    binary_operator: ($) =>
+      binaryOperator(ARITHMETIC, choice($._arithmetic_operand, $.end_keyword), $._arithmetic_operand),
+    // An operand of an arithmetic operator wins where an expression can also end: in
+    // `if a < b - 1`, `- 1` is no statement.
+    _arithmetic_operand: ($) =>
+      prec(
+        2,
+        choice(
+          $.binary_operator,
+          $.cell,
+          $.function_call,
+          $.handle_operator,
+          $.identifier,
+          $.matrix,
+          $.metaclass_operator,
+          $.not_operator,
+          $.number,
+          $.parenthesis,
+          $.postfix_operator,
+          $.string,
+          $.field_expression,
+          $.unary_operator,
         ),
-      );
-    },
-
+      ),
+    // A range is an operand of `&` and `|`: `1:n & b` is `(1:n) & b`.
+    _bitwise_operator: ($) =>
+      binaryOperator(
+        BITWISE,
+        choice($._binary_expression, $.range, $.end_keyword),
+        choice($._binary_expression, $.range),
+      ),
     unary_operator: ($) =>
       prec(
         PREC.unary,
@@ -240,6 +261,7 @@ module.exports = grammar({
           choice(
             $.number,
             $.binary_operator,
+            alias($._bitwise_operator, $.binary_operator),
             $.field_expression,
             $.function_call,
             $.identifier,
@@ -301,9 +323,16 @@ module.exports = grammar({
       prec.left(
         PREC.compare,
         seq(
-          choice($._expression, $.end_keyword),
+          choice(
+            $._binary_expression,
+            $.range,
+            $.handle_operator,
+            $.lambda,
+            $.metaclass_operator,
+            $.end_keyword,
+          ),
           choice('<', '<=', '==', '~=', '>=', '>'),
-          $._expression,
+          choice($._binary_expression, $.range, $.handle_operator, $.lambda, $.metaclass_operator),
         ),
       ),
 
@@ -442,9 +471,21 @@ module.exports = grammar({
       prec.left(
         PREC.compare + 1,
         seq(
-          $._index_expression,
+          choice(
+            $._index_binary_expression,
+            alias($._index_range, $.range),
+            $.handle_operator,
+            $.lambda,
+            $.metaclass_operator,
+          ),
           choice('<', '<=', '==', '~=', '>=', '>'),
-          $._index_expression,
+          choice(
+            $._index_binary_expression,
+            alias($._index_range, $.range),
+            $.handle_operator,
+            $.lambda,
+            $.metaclass_operator,
+          ),
         ),
       ),
     // `~` binds more tightly than all binary operators but the powers: `~a & b` is `(~a) & b`.
@@ -454,13 +495,15 @@ module.exports = grammar({
         seq(
           '~',
           choice(
-            alias($._index_binary_expression, $._expression),
+            alias($._index_arithmetic_operand, $._expression),
             alias($._index_not_operand, $._expression),
           ),
         ),
       ),
+    // Beside the arithmetic operands, `~` in an argument also takes a lambda, which goes to the end
+    // of the argument: `f(~@() x)`.
     _index_not_operand: ($) =>
-      prec(1, choice($.handle_operator, $.lambda, $.metaclass_operator)),
+      prec(1, $.lambda),
     _index_unary_operator: ($) =>
       prec(
         PREC.unary + 1,
@@ -526,6 +569,7 @@ module.exports = grammar({
       ),
     _index_range_element: ($) =>
       prec(1, choice(
+        $.cell,
         $.field_expression,
         $.function_call,
         $.identifier,
@@ -567,6 +611,7 @@ module.exports = grammar({
         alias($._index_parenthesis, $.parenthesis),
         alias($._index_range, $.range),
         alias($._index_binary_operator, $.binary_operator),
+        alias($._index_bitwise_operator, $.binary_operator),
         alias($._index_postfix_operator, $.postfix_operator),
         $.string,
         alias($._index_unary_operator, $.unary_operator),
@@ -577,6 +622,7 @@ module.exports = grammar({
         2,
         choice(
           alias($._index_binary_operator, $.binary_operator),
+          alias($._index_bitwise_operator, $.binary_operator),
           alias($._index_boolean_operator, $.boolean_operator),
           $.cell,
           alias($._index_comparison_operator, $.comparison_operator),
@@ -593,29 +639,35 @@ module.exports = grammar({
           $.end_keyword,
         ),
       ),
-    _index_binary_operator: ($) => {
-      const table = [
-        [prec.left, '+', PREC.plus],
-        [prec.left, '.+', PREC.plus],
-        [prec.left, '-', PREC.plus],
-        [prec.left, '.-', PREC.plus],
-        [prec.left, '*', PREC.times],
-        [prec.left, '.*', PREC.times],
-        [prec.left, '/', PREC.times],
-        [prec.left, './', PREC.times],
-        [prec.left, '\\', PREC.times],
-        [prec.left, '.\\', PREC.times],
-        [prec.right, '^', PREC.power],
-        [prec.right, '.^', PREC.power],
-        [prec.left, '|', PREC.bitwise_or],
-        [prec.left, '&', PREC.bitwise_and],
-      ];
-      return choice(
-        ...table.map(([fn, op, p]) =>
-          fn(p, seq(field('left', $._index_binary_expression), op, field('right', $._index_binary_expression))),
+    _index_binary_operator: ($) =>
+      binaryOperator(ARITHMETIC, $._index_arithmetic_operand, $._index_arithmetic_operand),
+    _index_arithmetic_operand: ($) =>
+      prec(
+        3,
+        choice(
+          alias($._index_binary_operator, $.binary_operator),
+          $.cell,
+          $.end_keyword,
+          $.field_expression,
+          $.function_call,
+          $.handle_operator,
+          $.identifier,
+          alias($._index_matrix, $.matrix),
+          $.metaclass_operator,
+          alias($._index_not_operator, $.not_operator),
+          $.number,
+          alias($._index_parenthesis, $.parenthesis),
+          alias($._index_postfix_operator, $.postfix_operator),
+          $.string,
+          alias($._index_unary_operator, $.unary_operator),
         ),
-      );
-    },
+      ),
+    _index_bitwise_operator: ($) =>
+      binaryOperator(
+        BITWISE,
+        choice($._index_binary_expression, alias($._index_range, $.range)),
+        choice($._index_binary_expression, alias($._index_range, $.range)),
+      ),
     _index_argument: ($) => choice($.spread_operator, $._index_expression),
     _index_arguments: ($) => commaSep1(field('argument', $._index_argument)),
 
@@ -705,6 +757,7 @@ module.exports = grammar({
     // Unary operators cannot bind stronger in this case_clause, lest the world falls apart.
     _range_element: ($) =>
       choice(
+        $.cell,
         $.field_expression,
         $.function_call,
         $.identifier,
@@ -1066,6 +1119,22 @@ module.exports = grammar({
       seq(alias($._unclosed_block_comment, $.comment), alias($._block_comment_end, '%}')),
   },
 });
+
+/**
+ * Binary operators of a table, with their ranks.
+ *
+ * @param {any[]} table
+ * @param {RuleOrLiteral} left
+ * @param {RuleOrLiteral} right
+ * @returns {ChoiceRule}
+ */
+function binaryOperator(table, left, right) {
+  return choice(
+    ...table.map(([fn, operator, precedence]) =>
+      fn(precedence, seq(field('left', left), operator, field('right', right))),
+    ),
+  );
+}
 
 /**
  * Creates a rule to match one or more of the rules separated by a comma

@@ -696,6 +696,39 @@ s .a;
     (command_argument)))
 
 ================================================================================
+Command Call: Dot and Parenthesis After a Blank
+================================================================================
+
+s .(n) = 1
+s .( n) = 1;
+s .(n)
+s . (1) = 2;
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (command
+    (command_name)
+    (command_argument)
+    (command_argument)
+    (command_argument))
+  (assignment
+    (field_expression
+      (identifier)
+      (indirect_access
+        (identifier)))
+    (number))
+  (command
+    (command_name)
+    (command_argument))
+  (assignment
+    (field_expression
+      (identifier)
+      (indirect_access
+        (number)))
+    (number)))
+
+================================================================================
 Command Call: Shell Escape Without Arguments
 ================================================================================
 

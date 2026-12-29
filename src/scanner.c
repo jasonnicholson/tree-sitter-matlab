@@ -810,6 +810,7 @@ skip_command_check:
     // follows it on the next line. The token still ends after the name, so the
     // continuation is left for the parser.
     const bool is_dot = consume_char('.', lexer);
+    const bool is_dot_parenthesis = is_dot && lexer->lookahead == '(';
     // `s .a = 5` is an assignment, `s .a` a command.
     if (is_dot && is_identifier(lexer->lookahead, true)) {
         lexer->result_symbol = has_equals_on_line(lexer, 0) ? IDENTIFIER : COMMAND_NAME;
@@ -876,6 +877,18 @@ skip_command_check:
             return true;
         }
         scanner->is_inside_command = !lexer->eof(lexer);
+        return true;
+    }
+
+    // `s .(n) = 1` is a command for MATLAB, whatever follows, but with a blank after the
+    // parenthesis, `s .( n) = 1` is an assignment.
+    if (is_dot_parenthesis) {
+        advance(lexer);
+        if (is_blank(lexer->lookahead)) {
+            lexer->result_symbol = IDENTIFIER;
+            return true;
+        }
+        scanner->is_inside_command = true;
         return true;
     }
 

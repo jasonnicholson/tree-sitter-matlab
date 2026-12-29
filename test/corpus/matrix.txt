@@ -437,6 +437,67 @@ Matrix: Line continuations
     (line_continuation)))
 
 ================================================================================
+Matrix: Sign Before a Line Continuation or a Tab
+================================================================================
+
+[a +...
+ b]
+[a -...
+ b]
+{a +...
+ b}
+[a +	b]
+[a ...
+ +...
+ b]
+[a +b]
+[a +.5]
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (matrix
+    (row
+      (binary_operator
+        (identifier)
+        (line_continuation)
+        (identifier))))
+  (matrix
+    (row
+      (binary_operator
+        (identifier)
+        (line_continuation)
+        (identifier))))
+  (cell
+    (row
+      (binary_operator
+        (identifier)
+        (line_continuation)
+        (identifier))))
+  (matrix
+    (row
+      (binary_operator
+        (identifier)
+        (identifier))))
+  (matrix
+    (row
+      (binary_operator
+        (identifier)
+        (line_continuation)
+        (line_continuation)
+        (identifier))))
+  (matrix
+    (row
+      (identifier)
+      (unary_operator
+        (identifier))))
+  (matrix
+    (row
+      (identifier)
+      (unary_operator
+        (number)))))
+
+================================================================================
 Matrix: Transpose in cell
 ================================================================================
 

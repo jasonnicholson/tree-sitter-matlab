@@ -265,6 +265,17 @@ static inline bool consume_block_whitespaces(TSLexer* lexer)
     return ended;
 }
 
+// With the lexer on a `+` or `-` after a blank in a matrix or cell: whether the sign is binary,
+// as in `[a + b]`. MATLAB takes it so when a space, a tab or `...` follows it.
+static bool is_binary_sign(TSLexer* lexer)
+{
+    advance(lexer);
+    if (lexer->lookahead == '.') {
+        return consume_char('.', lexer) && consume_char('.', lexer) && consume_char('.', lexer);
+    }
+    return is_blank(lexer->lookahead);
+}
+
 // A line continuation outside of a matrix takes its line end too.
 static void take_line_end_of_continuation(Scanner* scanner, TSLexer* lexer)
 {
@@ -337,8 +348,7 @@ static bool scan_comment(
             advance(lexer);
             scanner->generate_entry_delimiter = lexer->lookahead != '=';
         } else if (lexer->lookahead == '+' || lexer->lookahead == '-') {
-            advance(lexer);
-            scanner->generate_entry_delimiter = lexer->lookahead != ' ';
+            scanner->generate_entry_delimiter = !is_binary_sign(lexer);
         } else if (lexer->lookahead == '.') {
             advance(lexer);
             scanner->generate_entry_delimiter = is_digit;
@@ -1202,11 +1212,7 @@ static bool scan_entry_delimiter(TSLexer* lexer, int skipped)
     const char maybe_end[] = {'+', '-'};
     for (size_t i = 0; i < sizeof(maybe_end); i++) {
         if ((int32_t) maybe_end[i] == lexer->lookahead) {
-            advance(lexer);
-            if (lexer->lookahead == ' ') {
-                return false;
-            }
-            return skipped != 0;
+            return !is_binary_sign(lexer) && skipped != 0;
         }
     }
 

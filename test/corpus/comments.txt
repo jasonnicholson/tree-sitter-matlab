@@ -721,6 +721,40 @@ x = [1 ...
         (number)))))
 
 ================================================================================
+Comment: Block Mark After a Dot on a Continued Line
+================================================================================
+
+x = 1 ...
+ .* 2 %{
+y = 2;
+%}
+z = [1,...
+ .5] %{
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (assignment
+    (identifier)
+    (binary_operator
+      (number)
+      (line_continuation)
+      (number)))
+  (comment)
+  (assignment
+    (identifier)
+    (number))
+  (comment)
+  (assignment
+    (identifier)
+    (matrix
+      (row
+        (number)
+        (line_continuation)
+        (number))))
+  (comment))
+
+================================================================================
 Comment: Unclosed blocks without text
 ================================================================================
 

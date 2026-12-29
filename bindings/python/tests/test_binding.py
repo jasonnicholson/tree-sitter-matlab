@@ -17,6 +17,8 @@ class TestLanguage(TestCase):
         source = corpus.read_bytes()
         self.assertGreater(source.count(b"\r\n"), 0)
         self.assertEqual(source.count(b"\n"), source.count(b"\r\n"))
+        # Some tests also have a lone CR.
+        self.assertGreater(source.count(b"\r"), source.count(b"\r\n"))
 
     def test_embedded_nul_is_not_eof(self):
         parser = tree_sitter.Parser(tree_sitter.Language(tree_sitter_matlab.language()))
@@ -94,6 +96,8 @@ class TestLanguage(TestCase):
             (b"y = 1;\r\na\r\n  " + block, 6, 11, b""),
             (b"a\ny = 1 ...\n" + block, 1, 12, b""),
             (b"y = 1; " + block, 6, 7, b"\n"),
+            # A block comment after a line continuation and a lone CR.
+            (b"x = [1 ...\r%{\nb\n%}\n 2", 19, 19, b"\n]"),
         ]
         for source, start, end, text in edits:
             with self.subTest(source=source, start=start, end=end, text=text):

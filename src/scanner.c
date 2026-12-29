@@ -175,13 +175,14 @@ static inline int consume_whitespaces(TSLexer* lexer)
     return skipped;
 }
 
-// Returns whether it took a \n, which sets the column to 0.
+// Returns whether it took a line end. MATLAB also ends a line at a lone \r.
 static inline bool consume_whitespaces_once(TSLexer* lexer)
 {
     while (!lexer->eof(lexer) && iswspace(lexer->lookahead)) {
         if (lexer->lookahead == '\r') {
             advance(lexer);
-            return consume_char('\n', lexer);
+            consume_char('\n', lexer);
+            return true;
         }
         if (lexer->lookahead == '\n') {
             advance(lexer);
@@ -280,11 +281,14 @@ static void take_line_end_of_continuation(Scanner* scanner, TSLexer* lexer)
 {
     const bool is_new_line = consume_whitespaces_once(lexer);
     lexer->mark_end(lexer);
-    // As in a matrix, note in the state that a comment starts its line.
+    // As in a matrix, note in the state that a comment, or in a command the `.` of an argument,
+    // starts its line. After a lone \r, the column does not say so.
     while (is_blank(lexer->lookahead)) {
         advance(lexer);
     }
-    scanner->is_line_start = is_new_line && lexer->lookahead == '%';
+    scanner->is_line_start = is_new_line
+                             && (lexer->lookahead == '%'
+                                 || (scanner->is_inside_command && lexer->lookahead == '.'));
 }
 
 // NOLINTNEXTLINE(*misc-no-recursion)
@@ -1300,7 +1304,8 @@ bool tree_sitter_matlab_external_scanner_scan(void* payload, TSLexer* lexer, con
         // argument, as in `foo a...` and `.b` on the next line: the command argument decides.
         const bool dot_on_continued_line = scanner->is_inside_command && scanner->line_continuation
                                            && lexer->lookahead == '.' && (skipped & 2) == 0
-                                           && lexer->get_column(lexer) == skipped_count;
+                                           && (is_line_start
+                                               || lexer->get_column(lexer) == skipped_count);
 
         if ((scanner->line_continuation || !scanner->is_inside_command) && valid_symbols[COMMENT]
             && (lexer->lookahead == '%'

@@ -115,3 +115,42 @@ pwd
   (command
     (command_name)
     (command_argument)))
+
+================================================================================
+Comment: Block Comment After a Line Continuation and a Lone CR
+================================================================================
+
+x = 1 + ...%{
+b
+%}
+  2;
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (assignment
+    (identifier)
+    (binary_operator
+      (number)
+      (line_continuation)
+      (comment)
+      (number))))
+
+================================================================================
+Command Call: Argument With a Dot After a Line Continuation and a Lone CR
+================================================================================
+
+foo a...  .bfoo a....b
+--------------------------------------------------------------------------------
+
+(source_file
+  (command
+    (command_name)
+    (command_argument)
+    (line_continuation)
+    (command_argument))
+  (command
+    (command_name)
+    (command_argument)
+    (line_continuation)
+    (command_argument)))

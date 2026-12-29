@@ -409,6 +409,36 @@ f ...
       (number))))
 
 ================================================================================
+Command Call: No Command With a Dot After a Line Continuation
+================================================================================
+
+q ...
+    .first(1) ...
+    .second(2);
+q ...
+  ./b
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (field_expression
+    (identifier)
+    (line_continuation)
+    (function_call
+      (identifier)
+      (arguments
+        (number)))
+    (line_continuation)
+    (function_call
+      (identifier)
+      (arguments
+        (number))))
+  (binary_operator
+    (identifier)
+    (line_continuation)
+    (identifier)))
+
+================================================================================
 Command Call: Argument With a Dot After a Line Continuation
 ================================================================================
 

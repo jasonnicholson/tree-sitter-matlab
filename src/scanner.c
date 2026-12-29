@@ -646,14 +646,22 @@ skip_command_check:
     // continuation is left for the parser.
     if (lexer->lookahead == '.' && consume_char('.', lexer) && consume_char('.', lexer)
         && consume_char('.', lexer)) {
-        do {
+        for (;;) {
             consume_comment_line(lexer);
             consume_whitespaces_once(lexer);
             while (!lexer->eof(lexer) && iswspace_matlab(lexer->lookahead)) {
                 advance(lexer);
             }
-        } while (lexer->lookahead == '.' && consume_char('.', lexer) && consume_char('.', lexer)
-                 && consume_char('.', lexer));
+            if (!consume_char('.', lexer)) {
+                break;
+            }
+            // Another `...`, or a `.` that is never the start of an argument for MATLAB: `q ...`
+            // and `.first(1)` on the next line are `q.first(1)`, and `./b` divides.
+            if (!consume_char('.', lexer) || !consume_char('.', lexer)) {
+                lexer->result_symbol = IDENTIFIER;
+                return true;
+            }
+        }
 
         // Nothing follows: a command without arguments.
         if (is_eol(lexer->lookahead) || lexer->eof(lexer) || lexer->lookahead == '%') {

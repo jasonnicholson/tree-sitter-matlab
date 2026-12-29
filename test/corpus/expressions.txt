@@ -71,6 +71,100 @@ Binary Expressions: Associativity
       (number))))
 
 ================================================================================
+Binary Expressions: Powers and Transposes from the Left
+================================================================================
+
+x = a^b';
+x = a.^b.' + c;
+x = a^b^c;
+x = a.^b.^c;
+x = 2^-a^2;
+f(a^b', x(end^2'), a^~b^c)
+x = a^@f;
+x = f(a^~~b^c);
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (assignment
+    (identifier)
+    (postfix_operator
+      (binary_operator
+        (identifier)
+        (identifier))))
+  (assignment
+    (identifier)
+    (binary_operator
+      (postfix_operator
+        (binary_operator
+          (identifier)
+          (identifier)))
+      (identifier)))
+  (assignment
+    (identifier)
+    (binary_operator
+      (binary_operator
+        (identifier)
+        (identifier))
+      (identifier)))
+  (assignment
+    (identifier)
+    (binary_operator
+      (binary_operator
+        (identifier)
+        (identifier))
+      (identifier)))
+  (assignment
+    (identifier)
+    (binary_operator
+      (binary_operator
+        (number)
+        (unary_operator
+          (identifier)))
+      (number)))
+  (function_call
+    (identifier)
+    (arguments
+      (postfix_operator
+        (binary_operator
+          (identifier)
+          (identifier)))
+      (function_call
+        (identifier)
+        (arguments
+          (postfix_operator
+            (binary_operator
+              (end_keyword)
+              (number)))))
+      (binary_operator
+        (binary_operator
+          (identifier)
+          (not_operator
+            (_expression
+              (identifier))))
+        (identifier))))
+  (assignment
+    (identifier)
+    (binary_operator
+      (identifier)
+      (handle_operator
+        (identifier))))
+  (assignment
+    (identifier)
+    (function_call
+      (identifier)
+      (arguments
+        (binary_operator
+          (identifier)
+          (not_operator
+            (_expression
+              (not_operator
+                (_expression
+                  (binary_operator
+                    (identifier)
+                    (identifier)))))))))))
+
+================================================================================
 Boolean Expressions: Simple Expressions
 ================================================================================
 
@@ -608,9 +702,9 @@ A^2'
     (postfix_operator
       (identifier))
     (number))
-  (binary_operator
-    (identifier)
-    (postfix_operator
+  (postfix_operator
+    (binary_operator
+      (identifier)
       (number))))
 
 ================================================================================

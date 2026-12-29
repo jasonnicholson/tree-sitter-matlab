@@ -42,8 +42,8 @@ const ARITHMETIC = [
   [prec.left, './', PREC.times],
   [prec.left, '\\', PREC.times],
   [prec.left, '.\\', PREC.times],
-  [prec.right, '^', PREC.power],
-  [prec.right, '.^', PREC.power],
+  [prec.left, '^', PREC.power],
+  [prec.left, '.^', PREC.power],
 ];
 // `&` and `|` bind less tightly than the comparisons.
 const BITWISE = [
@@ -199,7 +199,29 @@ module.exports = grammar({
     // An operand of an arithmetic operator is no comparison and no `&` or `|`, also where the
     // parser tries more than one reading: `2-1:2 == 1:2` is `((2-1):2) == (1:2)`.
     binary_operator: ($) =>
-      binaryOperator(ARITHMETIC, choice($._arithmetic_operand, $.end_keyword), $._arithmetic_operand),
+      binaryOperator(
+        ARITHMETIC,
+        choice($._arithmetic_operand, $.end_keyword),
+        $._arithmetic_operand,
+        $._power_operand,
+      ),
+    // The operand after a power is no binary operator, so that the rank of the power decides
+    // against a transpose after it: `a^b'` is `(a^b)'`.
+    _power_operand: ($) =>
+      choice(
+        $.cell,
+        $.field_expression,
+        $.function_call,
+        $.handle_operator,
+        $.metaclass_operator,
+        $.identifier,
+        $.matrix,
+        $.not_operator,
+        $.number,
+        $.parenthesis,
+        $.string,
+        $.unary_operator,
+      ),
     // An operand of an arithmetic operator wins where an expression can also end: in
     // `if a < b - 1`, `- 1` is no statement.
     _arithmetic_operand: ($) =>
@@ -640,7 +662,72 @@ module.exports = grammar({
         ),
       ),
     _index_binary_operator: ($) =>
-      binaryOperator(ARITHMETIC, $._index_arithmetic_operand, $._index_arithmetic_operand),
+      binaryOperator(
+        ARITHMETIC,
+        $._index_arithmetic_operand,
+        $._index_arithmetic_operand,
+        $._index_power_operand,
+      ),
+    _index_power_operand: ($) =>
+      choice(
+        $.cell,
+        $.end_keyword,
+        $.field_expression,
+        $.function_call,
+        $.handle_operator,
+        $.metaclass_operator,
+        $.identifier,
+        alias($._index_matrix, $.matrix),
+        alias($._index_power_not_operator, $.not_operator),
+        $.number,
+        alias($._index_parenthesis, $.parenthesis),
+        $.string,
+        alias($._index_unary_operator, $.unary_operator),
+      ),
+    // After a power, `~` takes no power either: `a^~b^c` is `(a^(~b))^c`.
+    _index_power_not_operator: ($) =>
+      prec(PREC.unary + 1, seq('~', alias($._index_power_unary_operand, $._expression))),
+    // A second sign or `~` takes a power again, as in MATLAB: `a^~~b^c` is `a^(~(~(b^c)))`.
+    _index_power_unary_operand: ($) =>
+      choice(
+        $.cell,
+        $.end_keyword,
+        $.field_expression,
+        $.function_call,
+        $.handle_operator,
+        $.metaclass_operator,
+        $.identifier,
+        alias($._index_matrix, $.matrix),
+        alias($._index_not_operator, $.not_operator),
+        $.number,
+        alias($._index_parenthesis, $.parenthesis),
+        $.string,
+        alias($._index_unary_operator, $.unary_operator),
+        alias($._index_power_postfix_operator, $.postfix_operator),
+      ),
+    // `a^~b'` is `a^(~(b'))`.
+    _index_power_postfix_operator: ($) =>
+      prec(
+        PREC.postfix + 1,
+        seq(
+          field(
+            'operand',
+            choice(
+              $.cell,
+              $.end_keyword,
+              $.field_expression,
+              $.function_call,
+              $.identifier,
+              alias($._index_matrix, $.matrix),
+              $.number,
+              alias($._index_parenthesis, $.parenthesis),
+              alias($._index_power_postfix_operator, $.postfix_operator),
+              $.string,
+            ),
+          ),
+          choice(alias($._transpose, "'"), alias($._ctranspose, ".'")),
+        ),
+      ),
     _index_arithmetic_operand: ($) =>
       prec(
         3,
@@ -1126,12 +1213,20 @@ module.exports = grammar({
  * @param {any[]} table
  * @param {RuleOrLiteral} left
  * @param {RuleOrLiteral} right
+ * @param {RuleOrLiteral} power the operand after a power
  * @returns {ChoiceRule}
  */
-function binaryOperator(table, left, right) {
+function binaryOperator(table, left, right, power = right) {
   return choice(
     ...table.map(([fn, operator, precedence]) =>
-      fn(precedence, seq(field('left', left), operator, field('right', right))),
+      fn(
+        precedence,
+        seq(
+          field('left', left),
+          operator,
+          field('right', precedence === PREC.power ? power : right),
+        ),
+      ),
     ),
   );
 }

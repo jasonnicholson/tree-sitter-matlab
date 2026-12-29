@@ -1167,7 +1167,12 @@ static inline bool scan_multioutput_var_start(TSLexer* lexer)
         // NOLINTNEXTLINE(*misc-redundant-expression)
         if (consume_char('.', lexer) && consume_char('.', lexer) && consume_char('.', lexer)) {
             consume_comment_line(lexer);
-            advance(lexer);
+            // The whole line end, also a \r\n.
+            if (consume_char('\r', lexer)) {
+                consume_char('\n', lexer);
+            } else {
+                advance(lexer);
+            }
         } else if (iswspace_matlab(lexer->lookahead)) {
             advance(lexer);
         } else {

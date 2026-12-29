@@ -154,3 +154,34 @@ foo a...  .bfoo a....b
     (command_argument)
     (line_continuation)
     (command_argument)))
+
+================================================================================
+Assignment: Multiple Outputs With the = After a Line Continuation
+================================================================================
+
+[a, b] ...
+    = f(1);
+[c, d] ... comment
+    = f(2);
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (assignment
+    (multioutput_variable
+      (identifier)
+      (identifier))
+    (line_continuation)
+    (function_call
+      (identifier)
+      (arguments
+        (number))))
+  (assignment
+    (multioutput_variable
+      (identifier)
+      (identifier))
+    (line_continuation)
+    (function_call
+      (identifier)
+      (arguments
+        (number)))))

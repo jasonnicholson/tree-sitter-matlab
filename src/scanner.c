@@ -142,16 +142,15 @@ static inline int skip_whitespaces(TSLexer* lexer, uint32_t* count)
     // 0b001 -> something skipped
     // 0b010 -> newline skipped
     // 0b100 -> newline was at the end of skipped sequence
-    // 0b1000 -> the last newline was a \n, which sets the column to 0
     int skipped = 0;
     while (!lexer->eof(lexer) && iswspace(lexer->lookahead)) {
-        skipped &= 0b1011;
+        skipped &= 0b011;
         if (lexer->lookahead == '\n' || lexer->lookahead == '\r') {
             if ((skipped & 2) == 0) {
                 // The place of a BEFORE_BLOCK_COMMENT. All other tokens mark their own end.
                 lexer->mark_end(lexer);
             }
-            skipped = lexer->lookahead == '\n' ? 0b1111 : 0b0111;
+            skipped |= 0b111;
         } else {
             skipped |= 0b001;
         }
@@ -370,7 +369,7 @@ static bool scan_comment(
             // empty token goes too, the state is another one, and the parser does not use the old
             // comment again. During error recovery, an empty token would only be in the way.
             const bool alone = lexer->lookahead == '\n' || lexer->lookahead == '\r';
-            if (line_start || !alone || (skipped & 8) == 0 || is_error) {
+            if (line_start || !alone || is_error) {
                 return false;
             }
             scanner->is_line_start = true;

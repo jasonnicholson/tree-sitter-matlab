@@ -19,6 +19,32 @@ end
     (comment)))
 
 ================================================================================
+Comment: Block Comment After a Lone CR
+================================================================================
+
+x = 1;%{b%}y = 2;  %{  c  %}r = [1 ...%{d%} 2];
+--------------------------------------------------------------------------------
+
+(source_file
+  (assignment
+    (identifier)
+    (number))
+  (comment)
+  (assignment
+    (identifier)
+    (number))
+  (comment)
+  (assignment
+    (identifier)
+    (matrix
+      (row
+        (number))
+      (line_continuation)
+      (comment)
+      (row
+        (number)))))
+
+================================================================================
 Comment: Leading Comments With CRLF Line Endings
 ================================================================================
 

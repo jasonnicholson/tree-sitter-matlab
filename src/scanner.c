@@ -376,6 +376,36 @@ static void go_on_with_row(Scanner* scanner, TSLexer* lexer)
     }
 }
 
+// With the lexer on a `%` after the indentation of a line: if a block comment starts there, takes
+// it with the line end after its `%}` and returns true. Otherwise returns false.
+static bool skip_block_comment(TSLexer* lexer)
+{
+    if (!consume_char('%', lexer) || !consume_char('{', lexer)
+        || !consume_rest_of_block_line(lexer)) {
+        return false;
+    }
+    int level = 1;
+    while (level > 0 && !lexer->eof(lexer)) {
+        consume_block_whitespaces(lexer);
+        if (consume_char('%', lexer)) {
+            if (consume_char('{', lexer)) {
+                if (consume_block_whitespaces(lexer) || lexer->eof(lexer)) {
+                    level++;
+                    continue;
+                }
+            } else if (consume_char('}', lexer)) {
+                if (level == 1 ? consume_rest_of_block_line(lexer)
+                               : consume_block_whitespaces(lexer)) {
+                    level--;
+                    continue;
+                }
+            }
+        }
+        consume_block_line(lexer);
+    }
+    return level == 0;
+}
+
 // NOLINTNEXTLINE(*misc-no-recursion)
 static bool scan_comment(
     Scanner* scanner,
@@ -739,13 +769,21 @@ skip_command_check:
     // continuation is left for the parser.
     if (lexer->lookahead == '.' && consume_char('.', lexer) && consume_char('.', lexer)
         && consume_char('.', lexer)) {
+        bool is_line_comment = false;
         for (;;) {
             consume_comment_line(lexer);
             consume_whitespaces_once(lexer);
             while (!lexer->eof(lexer) && iswspace_matlab(lexer->lookahead)) {
                 advance(lexer);
             }
-            if (!consume_char('.', lexer)) {
+            // A block comment does not end the statement, a line comment does.
+            while (lexer->lookahead == '%' && !is_line_comment) {
+                is_line_comment = !skip_block_comment(lexer);
+                while (!lexer->eof(lexer) && iswspace_matlab(lexer->lookahead)) {
+                    advance(lexer);
+                }
+            }
+            if (is_line_comment || !consume_char('.', lexer)) {
                 break;
             }
             // Another `...`, or a `.` that is never the start of an argument for MATLAB: `q ...`
@@ -757,7 +795,8 @@ skip_command_check:
         }
 
         // Nothing follows: a command without arguments.
-        if (is_eol(lexer->lookahead) || lexer->eof(lexer) || lexer->lookahead == '%') {
+        if (is_line_comment || is_eol(lexer->lookahead) || lexer->eof(lexer)
+            || lexer->lookahead == '%') {
             scanner->is_inside_command = false;
             lexer->result_symbol = COMMAND_NAME;
             return true;
@@ -1270,6 +1309,8 @@ static inline bool scan_multioutput_var_start(TSLexer* lexer)
 
     advance(lexer);
 
+    // Whether the lexer is on the line after a `...`, where a block comment can come.
+    bool is_continued_line = false;
     while (!lexer->eof(lexer)) {
         // NOLINTNEXTLINE(*misc-redundant-expression)
         if (consume_char('.', lexer) && consume_char('.', lexer) && consume_char('.', lexer)) {
@@ -1279,6 +1320,11 @@ static inline bool scan_multioutput_var_start(TSLexer* lexer)
                 consume_char('\n', lexer);
             } else {
                 advance(lexer);
+            }
+            is_continued_line = true;
+        } else if (is_continued_line && lexer->lookahead == '%') {
+            if (!skip_block_comment(lexer)) {
+                return false;
             }
         } else if (iswspace_matlab(lexer->lookahead)) {
             advance(lexer);

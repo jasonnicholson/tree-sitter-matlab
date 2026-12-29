@@ -603,6 +603,40 @@ b
     (command_name)))
 
 ================================================================================
+Command Call: No Command Over a Block Comment After a Line Continuation
+================================================================================
+
+q ...
+%{
+block
+%}
+  .b
+[a, b] ...
+%{
+block
+%}
+  = size(1);
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (field_expression
+    (identifier)
+    (line_continuation)
+    (comment)
+    (identifier))
+  (assignment
+    (multioutput_variable
+      (identifier)
+      (identifier))
+    (line_continuation)
+    (comment)
+    (function_call
+      (identifier)
+      (arguments
+        (number)))))
+
+================================================================================
 Command Call: Shell Escape Without Arguments
 ================================================================================
 

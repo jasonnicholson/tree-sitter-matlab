@@ -59,6 +59,9 @@ typedef struct
     bool is_after_continuation;
 } Scanner;
 
+// The bytes of the state that serialize writes.
+enum { STATE_SIZE = 7 };
+
 static const char* const keywords[] = {
     "arguments", "break",       "case",       "catch",  "classdef", "continue", "else", "elseif",
     "end",       "enumeration", "events",     "for",    "function", "global",   "if",   "methods",
@@ -207,19 +210,7 @@ static inline bool consume_line_end(TSLexer* lexer)
 static inline bool consume_whitespaces_once(TSLexer* lexer)
 {
     while (!lexer->eof(lexer) && iswspace(lexer->lookahead)) {
-        if (lexer->lookahead == '\r') {
-            advance(lexer);
-            consume_char('\n', lexer);
-            return true;
-        }
-        // Released MATLAB also takes a \n\r as one line end.
-        if (lexer->lookahead == '\n') {
-            advance(lexer);
-            consume_char('\r', lexer);
-            return true;
-        }
-        if (is_line_end(lexer->lookahead)) {
-            advance(lexer);
+        if (consume_line_end(lexer)) {
             return true;
         }
         advance(lexer);
@@ -250,7 +241,7 @@ unsigned tree_sitter_matlab_external_scanner_serialize(void* payload, char* buff
     buffer[4] = (char) scanner->generate_entry_delimiter;
     buffer[5] = (char) scanner->is_line_start;
     buffer[6] = (char) scanner->is_after_continuation;
-    return 7;
+    return STATE_SIZE;
 }
 
 void tree_sitter_matlab_external_scanner_deserialize(
@@ -259,15 +250,16 @@ void tree_sitter_matlab_external_scanner_deserialize(
     unsigned length)
 {
     Scanner* scanner = (Scanner*) payload;
-    if (length == 7) {
-        scanner->is_inside_command = buffer[0];
-        scanner->line_continuation = buffer[1];
-        scanner->is_shell_scape = buffer[2];
-        scanner->string_delimiter = buffer[3];
-        scanner->generate_entry_delimiter = buffer[4];
-        scanner->is_line_start = buffer[5];
-        scanner->is_after_continuation = buffer[6];
+    if (length != STATE_SIZE) {
+        return;
     }
+    scanner->is_inside_command = buffer[0];
+    scanner->line_continuation = buffer[1];
+    scanner->is_shell_scape = buffer[2];
+    scanner->string_delimiter = buffer[3];
+    scanner->generate_entry_delimiter = buffer[4];
+    scanner->is_line_start = buffer[5];
+    scanner->is_after_continuation = buffer[6];
 }
 
 static inline void consume_comment_line(TSLexer* lexer)
@@ -344,23 +336,55 @@ static void take_line_end_of_continuation(Scanner* scanner, TSLexer* lexer)
 // Takes the white space up to the end of the line and that line end. Returns whether there was one.
 static inline bool consume_rest_of_block_line(TSLexer* lexer)
 {
-    while (iswspace_matlab(lexer->lookahead) && !is_line_end(lexer->lookahead)) {
+    while (iswspace_matlab(lexer->lookahead)) {
         advance(lexer);
     }
-    if (consume_char('\r', lexer)) {
-        consume_char('\n', lexer);
-        return true;
+    return consume_line_end(lexer);
+}
+
+// With the lexer on the line after a `%{` line: takes the lines of the block comment up to the
+// line of its `%}`, and nested blocks. A delimiter must be alone on its line, and the end of the
+// file also ends a line. Returns whether the block ended; `is_at_next_line` tells whether the line
+// end after the last `%}` was taken too. With `is_token`, the token ends after the last text
+// taken, also when the file ends with the block still open.
+static bool consume_block_comment_lines(TSLexer* lexer, const bool is_token, bool* is_at_next_line)
+{
+    int level = 1;
+    *is_at_next_line = false;
+    while (level > 0 && !lexer->eof(lexer)) {
+        consume_block_whitespaces(lexer);
+        if (consume_char('%', lexer)) {
+            if (consume_char('{', lexer)) {
+                if (is_token) {
+                    lexer->mark_end(lexer);
+                }
+                if (consume_block_whitespaces(lexer) || lexer->eof(lexer)) {
+                    level++;
+                    continue;
+                }
+            } else if (consume_char('}', lexer)) {
+                if (is_token) {
+                    lexer->mark_end(lexer);
+                }
+                if (level == 1) {
+                    *is_at_next_line = consume_rest_of_block_line(lexer);
+                    if (*is_at_next_line || lexer->eof(lexer)) {
+                        level--;
+                        continue;
+                    }
+                } else if (consume_block_whitespaces(lexer) || lexer->eof(lexer)) {
+                    level--;
+                    continue;
+                }
+            }
+        }
+        // Not a delimiter: the rest of the line is text, even if it ends in one, as in `% %}`.
+        consume_comment_line(lexer);
+        if (is_token) {
+            lexer->mark_end(lexer);
+        }
     }
-    // Released MATLAB also takes a \n\r as one line end.
-    if (consume_char('\n', lexer)) {
-        consume_char('\r', lexer);
-        return true;
-    }
-    if (is_line_end(lexer->lookahead)) {
-        advance(lexer);
-        return true;
-    }
-    return false;
+    return level == 0;
 }
 
 // With the lexer at the start of the next line of a row, after a `...` or a block comment that
@@ -404,26 +428,8 @@ static bool skip_block_comment(TSLexer* lexer)
         || !consume_rest_of_block_line(lexer)) {
         return false;
     }
-    int level = 1;
-    while (level > 0 && !lexer->eof(lexer)) {
-        consume_block_whitespaces(lexer);
-        if (consume_char('%', lexer)) {
-            if (consume_char('{', lexer)) {
-                if (consume_block_whitespaces(lexer) || lexer->eof(lexer)) {
-                    level++;
-                    continue;
-                }
-            } else if (consume_char('}', lexer)) {
-                if (level == 1 ? consume_rest_of_block_line(lexer)
-                               : consume_block_whitespaces(lexer)) {
-                    level--;
-                    continue;
-                }
-            }
-        }
-        consume_comment_line(lexer);
-    }
-    return level == 0;
+    bool is_at_next_line = false;
+    return consume_block_comment_lines(lexer, false, &is_at_next_line);
 }
 
 // NOLINTNEXTLINE(*misc-no-recursion)
@@ -512,44 +518,15 @@ static bool scan_comment(
         // The token is never empty, even if the file ends right after `%{`.
         lexer->mark_end(lexer);
 
-        // Otherwise, find the matching closing block. A delimiter must be alone on its
-        // line, and the end of the file also ends a line.
-        int level = 1;
-        // Whether the block ended with a line end, so that the lexer is at the next line.
+        // Otherwise, find the matching closing block. Whether the block ended with a line end
+        // tells whether the lexer is at the next line.
         bool is_at_next_line = false;
-        while (level > 0 && !lexer->eof(lexer)) {
-            consume_block_whitespaces(lexer);
-            if (consume_char('%', lexer)) {
-                if (consume_char('{', lexer)) {
-                    // The token ends here if the block is still open at the end of the file.
-                    lexer->mark_end(lexer);
-                    if (consume_block_whitespaces(lexer) || lexer->eof(lexer)) {
-                        level++;
-                        continue;
-                    }
-                } else if (consume_char('}', lexer)) {
-                    lexer->mark_end(lexer);
-                    if (level == 1) {
-                        is_at_next_line = consume_rest_of_block_line(lexer);
-                        if (is_at_next_line || lexer->eof(lexer)) {
-                            level--;
-                            continue;
-                        }
-                    } else if (consume_block_whitespaces(lexer) || lexer->eof(lexer)) {
-                        level--;
-                        continue;
-                    }
-                }
-            }
-            // Not a delimiter: the rest of the line is text, even if it ends in one, as in `% %}`.
-            consume_comment_line(lexer);
-            lexer->mark_end(lexer);
-        }
+        const bool is_closed = consume_block_comment_lines(lexer, true, &is_at_next_line);
 
         // A block on the line after a `...`, outside of a command: the statement or the row goes
         // on after it, so the token takes its line end, as the `...` does. A blank line or a line
         // comment after it still ends the statement with its own line end.
-        if (level == 0 && is_at_next_line && is_after_continuation && !scanner->is_inside_command) {
+        if (is_closed && is_at_next_line && is_after_continuation && !scanner->is_inside_command) {
             lexer->mark_end(lexer);
             if (entry_delimiter) {
                 go_on_with_row(scanner, lexer, is_after_tilde);
@@ -564,7 +541,7 @@ static bool scan_comment(
 
         // A block on the line after `...` in a command: the line after the block decides, as
         // after the `...`, whether the command goes on.
-        if (level == 0 && (is_at_next_line || lexer->eof(lexer)) && scanner->is_inside_command) {
+        if (is_closed && (is_at_next_line || lexer->eof(lexer)) && scanner->is_inside_command) {
             while (is_blank(lexer->lookahead)) {
                 advance(lexer);
             }
@@ -577,7 +554,7 @@ static bool scan_comment(
 
         // If the file ended with a block still open, the grammar expects a closing
         // delimiter that never comes, so the tree gets a missing `%}`.
-        lexer->result_symbol = level == 0 ? COMMENT : UNCLOSED_BLOCK_COMMENT;
+        lexer->result_symbol = is_closed ? COMMENT : UNCLOSED_BLOCK_COMMENT;
         return true;
     }
 

@@ -54,6 +54,8 @@ typedef struct
     char string_delimiter;
     bool generate_entry_delimiter;
     bool is_line_start;
+    // A comment starts the line after a `...`: a block comment there does not end the statement.
+    bool is_after_continuation;
 } Scanner;
 
 static const char* const keywords[] = {
@@ -217,7 +219,8 @@ unsigned tree_sitter_matlab_external_scanner_serialize(void* payload, char* buff
     buffer[3] = scanner->string_delimiter;
     buffer[4] = (char) scanner->generate_entry_delimiter;
     buffer[5] = (char) scanner->is_line_start;
-    return 6;
+    buffer[6] = (char) scanner->is_after_continuation;
+    return 7;
 }
 
 void tree_sitter_matlab_external_scanner_deserialize(
@@ -226,13 +229,14 @@ void tree_sitter_matlab_external_scanner_deserialize(
     unsigned length)
 {
     Scanner* scanner = (Scanner*) payload;
-    if (length == 6) {
+    if (length == 7) {
         scanner->is_inside_command = buffer[0];
         scanner->line_continuation = buffer[1];
         scanner->is_shell_scape = buffer[2];
         scanner->string_delimiter = buffer[3];
         scanner->generate_entry_delimiter = buffer[4];
         scanner->is_line_start = buffer[5];
+        scanner->is_after_continuation = buffer[6];
     }
 }
 
@@ -311,6 +315,7 @@ static void take_line_end_of_continuation(Scanner* scanner, TSLexer* lexer)
     scanner->is_line_start = is_new_line
                              && (lexer->lookahead == '%'
                                  || (scanner->is_inside_command && lexer->lookahead == '.'));
+    scanner->is_after_continuation = is_new_line && lexer->lookahead == '%';
     if (scanner->is_inside_command && is_new_line && is_end_of_continued_command(lexer)) {
         scanner->is_inside_command = false;
         scanner->line_continuation = false;
@@ -339,6 +344,38 @@ static inline bool consume_rest_of_block_line(TSLexer* lexer)
     return false;
 }
 
+// With the lexer at the start of the next line of a row, after a `...` or a block comment that
+// took the line end: whether an entry delimiter comes first. After the indentation of the line,
+// the scan of an entry delimiter decides. A comment there still starts its line.
+static void go_on_with_row(Scanner* scanner, TSLexer* lexer)
+{
+    const bool is_indented = is_blank(lexer->lookahead);
+    while (is_blank(lexer->lookahead)) {
+        advance(lexer);
+    }
+    scanner->is_line_start = lexer->lookahead == '%';
+    scanner->is_after_continuation = lexer->lookahead == '%';
+    if (is_indented) {
+        return;
+    }
+
+    const bool is_alpha = iswalpha(lexer->lookahead);
+    const bool is_digit = iswdigit(lexer->lookahead);
+    const bool is_meta = lexer->lookahead == '?' || lexer->lookahead == '@';
+    const bool is_quote = lexer->lookahead == '\'' || lexer->lookahead == '"';
+    const bool is_container = lexer->lookahead == '{' || lexer->lookahead == '['
+                              || lexer->lookahead == '(';
+
+    if (lexer->lookahead == '~') {
+        advance(lexer);
+        scanner->generate_entry_delimiter = lexer->lookahead != '=';
+    } else if (lexer->lookahead == '+' || lexer->lookahead == '-') {
+        scanner->generate_entry_delimiter = !is_binary_sign(lexer);
+    } else if (is_alpha || is_digit || is_quote || is_container || is_meta) {
+        scanner->generate_entry_delimiter = true;
+    }
+}
+
 // NOLINTNEXTLINE(*misc-no-recursion)
 static bool scan_comment(
     Scanner* scanner,
@@ -347,7 +384,8 @@ static bool scan_comment(
     bool ctranspose,
     int skipped,
     bool line_start,
-    bool is_error)
+    bool is_error,
+    bool is_after_continuation)
 {
     const bool percent = lexer->lookahead == '%';
     if (!percent) {
@@ -386,35 +424,7 @@ static bool scan_comment(
         lexer->mark_end(lexer);
         lexer->result_symbol = LINE_CONTINUATION;
 
-        // After the indentation of the next line, the scan of an entry delimiter decides. A
-        // comment there still starts its line.
-        const bool is_indented = is_blank(lexer->lookahead);
-        while (is_blank(lexer->lookahead)) {
-            advance(lexer);
-        }
-        scanner->is_line_start = lexer->lookahead == '%';
-        if (is_indented) {
-            return true;
-        }
-
-        const bool is_alpha = iswalpha(lexer->lookahead);
-        const bool is_digit = iswdigit(lexer->lookahead);
-        const bool is_meta = lexer->lookahead == '?' || lexer->lookahead == '@';
-        const bool is_quote = lexer->lookahead == '\'' || lexer->lookahead == '"';
-        const bool is_container = lexer->lookahead == '{' || lexer->lookahead == '['
-                                  || lexer->lookahead == '(';
-
-        if (lexer->lookahead == '~') {
-            advance(lexer);
-            scanner->generate_entry_delimiter = lexer->lookahead != '=';
-        } else if (lexer->lookahead == '+' || lexer->lookahead == '-') {
-            scanner->generate_entry_delimiter = !is_binary_sign(lexer);
-        } else if (lexer->lookahead == '.') {
-            advance(lexer);
-            scanner->generate_entry_delimiter = is_digit;
-        } else if (is_alpha || is_digit || is_quote || is_container || is_meta) {
-            scanner->generate_entry_delimiter = true;
-        }
+        go_on_with_row(scanner, lexer);
         return true;
     }
 
@@ -482,6 +492,22 @@ static bool scan_comment(
             lexer->mark_end(lexer);
         }
 
+        // A block on the line after a `...`, outside of a command: the statement or the row goes
+        // on after it, so the token takes its line end, as the `...` does. A blank line or a line
+        // comment after it still ends the statement with its own line end.
+        if (level == 0 && is_at_next_line && is_after_continuation && !scanner->is_inside_command) {
+            lexer->mark_end(lexer);
+            if (entry_delimiter) {
+                go_on_with_row(scanner, lexer);
+            } else {
+                while (is_blank(lexer->lookahead)) {
+                    advance(lexer);
+                }
+                scanner->is_line_start = lexer->lookahead == '%';
+                scanner->is_after_continuation = lexer->lookahead == '%';
+            }
+        }
+
         // A block on the line after `...` in a command: the line after the block decides, as
         // after the `...`, whether the command goes on.
         if (level == 0 && (is_at_next_line || lexer->eof(lexer)) && scanner->is_inside_command) {
@@ -525,7 +551,7 @@ static bool scan_comment(
         }
 
         if (lexer->lookahead == '%') {
-            return scan_comment(scanner, lexer, false, false, 0, true, false);
+            return scan_comment(scanner, lexer, false, false, 0, true, false, false);
         }
 
         return true;
@@ -945,7 +971,7 @@ static bool scan_command_argument(Scanner* scanner, TSLexer* lexer)
                 lexer->mark_end(lexer);
                 return true;
             }
-            return scan_comment(scanner, lexer, false, false, 0, false, false);
+            return scan_comment(scanner, lexer, false, false, 0, false, false, false);
         }
 
         // Line continuation
@@ -1395,6 +1421,8 @@ bool tree_sitter_matlab_external_scanner_scan(void* payload, TSLexer* lexer, con
     if (scanner->string_delimiter == 0) {
         const bool is_line_start = scanner->is_line_start;
         scanner->is_line_start = false;
+        const bool is_after_continuation = scanner->is_after_continuation;
+        scanner->is_after_continuation = false;
 
         uint32_t skipped_count = 0;
         int skipped = skip_whitespaces(lexer, &skipped_count);
@@ -1441,7 +1469,8 @@ bool tree_sitter_matlab_external_scanner_scan(void* payload, TSLexer* lexer, con
                 valid_symbols[CTRANSPOSE],
                 scanner->is_inside_command ? skipped & 1 : skipped,
                 line_start,
-                valid_symbols[ERROR_SENTINEL]);
+                valid_symbols[ERROR_SENTINEL],
+                is_after_continuation);
         }
 
         if (!scanner->is_inside_command) {
@@ -1498,7 +1527,8 @@ bool tree_sitter_matlab_external_scanner_scan(void* payload, TSLexer* lexer, con
                     valid_symbols[CTRANSPOSE],
                     skipped & 1,
                     false,
-                    valid_symbols[ERROR_SENTINEL]);
+                    valid_symbols[ERROR_SENTINEL],
+                    is_after_continuation);
             }
         }
     } else {

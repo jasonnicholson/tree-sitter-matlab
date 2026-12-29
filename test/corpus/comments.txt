@@ -714,10 +714,9 @@ x = [1 ...
     (identifier)
     (matrix
       (row
-        (number))
-      (line_continuation)
-      (comment)
-      (row
+        (number)
+        (line_continuation)
+        (comment)
         (number)))))
 
 ================================================================================

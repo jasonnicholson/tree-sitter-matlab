@@ -358,13 +358,10 @@ myCmd theFirstArg...
 Command Call: Line Continuation Before First Argument
 ================================================================================
 
-load ...
-  file.mat
-load ... comment
-  file.mat
-disp ...
-  ...
-  hello world
+q ...
+  -1
+q ... comment
+  +b
 pwd ...
 
 x ...
@@ -377,20 +374,14 @@ f ...
 --------------------------------------------------------------------------------
 
 (source_file
-  (command
-    (command_name)
+  (binary_operator
+    (identifier)
     (line_continuation)
-    (command_argument))
-  (command
-    (command_name)
+    (number))
+  (binary_operator
+    (identifier)
     (line_continuation)
-    (command_argument))
-  (command
-    (command_name)
-    (line_continuation)
-    (line_continuation)
-    (command_argument)
-    (command_argument))
+    (identifier))
   (command
     (command_name))
   (line_continuation)

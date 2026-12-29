@@ -762,6 +762,13 @@ skip_command_check:
             lexer->result_symbol = COMMAND_NAME;
             return true;
         }
+
+        // Anything else goes on with the statement: after `name ...`, MATLAB never reads a
+        // command, so `q ...` and `-1` on the next line are `q - 1`.
+        if (!valid_symbols[CATCH_IDENTIFIER]) {
+            lexer->result_symbol = IDENTIFIER;
+            return true;
+        }
     }
 
     // If it is followed by a space, it doesn't mean it's a command yet.

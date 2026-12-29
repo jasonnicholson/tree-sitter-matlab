@@ -939,6 +939,7 @@ static bool scan_command_argument(Scanner* scanner, TSLexer* lexer)
         // Line comment, finish.
         if ((!quote || (quote && parens != 0)) && lexer->lookahead == '%') {
             scanner->is_inside_command = false;
+            scanner->line_continuation = false;
             if (consumed) {
                 lexer->result_symbol = COMMAND_ARGUMENT;
                 lexer->mark_end(lexer);
@@ -1415,18 +1416,24 @@ bool tree_sitter_matlab_external_scanner_scan(void* payload, TSLexer* lexer, con
                                            && (is_line_start
                                                || lexer->get_column(lexer) == skipped_count);
 
-        // In a command, a `%` at the start of a line comes after a `...` or a block comment: a
-        // block comment there does not end the command, and the line end before it is no token.
-        const bool comment_in_command = scanner->is_inside_command && is_line_start
-                                        && lexer->lookahead == '%';
-        if ((scanner->line_continuation || !scanner->is_inside_command || comment_in_command)
-            && valid_symbols[COMMENT]
-            && (lexer->lookahead == '%'
-                || ((skipped & 2) == 0 && lexer->lookahead == '.' && !dot_on_continued_line))) {
-            const bool line_start = lexer->lookahead == '%'
-                                    && (is_line_start
-                                        || ((skipped & 2) == 0
-                                            && lexer->get_column(lexer) == skipped_count));
+        const bool line_start = lexer->lookahead == '%'
+                                && (is_line_start
+                                    || ((skipped & 2) == 0
+                                        && lexer->get_column(lexer) == skipped_count));
+        // In a command, only a `%` at the start of a line after `...` is for the scan of a comment:
+        // a block comment there does not end the command, and the line end before it is no
+        // token. Any other `%` ends the command. A `.` there is a `...` only right after an
+        // argument; elsewhere, the command argument decides.
+        bool is_comment = false;
+        if (!scanner->is_inside_command) {
+            is_comment = lexer->lookahead == '%' || ((skipped & 2) == 0 && lexer->lookahead == '.');
+        } else if (lexer->lookahead == '%') {
+            is_comment = line_start && (scanner->line_continuation || is_line_start);
+        } else {
+            is_comment = scanner->line_continuation && skipped == 0 && lexer->lookahead == '.'
+                         && !dot_on_continued_line;
+        }
+        if (is_comment && valid_symbols[COMMENT]) {
             return scan_comment(
                 scanner,
                 lexer,

@@ -479,6 +479,50 @@ foo a...
     (command_argument)))
 
 ================================================================================
+Command Call: Comment After an Argument on a Continued Line
+================================================================================
+
+cmd a...
+  b .c
+cmd a...
+  b%c
+x = [1 2];
+cmd a...
+  b % c
+y = 1;
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (command
+    (command_name)
+    (command_argument)
+    (line_continuation)
+    (command_argument)
+    (command_argument))
+  (command
+    (command_name)
+    (command_argument)
+    (line_continuation)
+    (command_argument))
+  (comment)
+  (assignment
+    (identifier)
+    (matrix
+      (row
+        (number)
+        (number))))
+  (command
+    (command_name)
+    (command_argument)
+    (line_continuation)
+    (command_argument))
+  (comment)
+  (assignment
+    (identifier)
+    (number)))
+
+================================================================================
 Command Call: Comment Line or Blank Line After a Line Continuation
 ================================================================================
 

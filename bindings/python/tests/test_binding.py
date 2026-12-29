@@ -78,6 +78,20 @@ class TestLanguage(TestCase):
             ],
         )
 
+    def test_lf_cr_after_a_line_continuation(self):
+        # MATLAB R2024b to R2026b read a \n\r as one line end: one row, and one command.
+        parser = tree_sitter.Parser(tree_sitter.Language(tree_sitter_matlab.language()))
+        for source, kind, count in ((b"x = [1 ...\n\r 2];", "row", 1), (b"foo a...\n\r b\n", "command", 1)):
+            with self.subTest(source=source):
+                root = parser.parse(source).root_node
+                self.assertFalse(root.has_error)
+                pending, found = [root], 0
+                while pending:
+                    node = pending.pop()
+                    found += node.type == kind
+                    pending.extend(node.children)
+                self.assertEqual(found, count)
+
     def test_edit_before_a_block_comment(self):
         def point(source, offset):
             before = source[:offset]
@@ -98,6 +112,8 @@ class TestLanguage(TestCase):
             (b"y = 1; " + block, 6, 7, b"\n"),
             # A block comment after a line continuation and a lone CR.
             (b"x = [1 ...\r%{\nb\n%}\n 2", 19, 19, b"\n]"),
+            # The range of a line continuation in a matrix.
+            (b"x = [1 ...\n  + a];", 15, 16, b"b"),
         ]
         for source, start, end, text in edits:
             with self.subTest(source=source, start=start, end=end, text=text):

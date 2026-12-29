@@ -498,6 +498,37 @@ Matrix: Sign Before a Line Continuation or a Tab
         (number)))))
 
 ================================================================================
+Matrix: Blank Line After a Line Continuation
+================================================================================
+
+r = [1 ...
+
+  2];
+c = {1 ...
+
+  2};
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (assignment
+    left: (identifier)
+    right: (matrix
+      (row
+        (number))
+      (line_continuation)
+      (row
+        (number))))
+  (assignment
+    left: (identifier)
+    right: (cell
+      (row
+        (number))
+      (line_continuation)
+      (row
+        (number)))))
+
+================================================================================
 Matrix: Transpose in cell
 ================================================================================
 
@@ -544,3 +575,33 @@ Matrix: Spurious delimiters
         (identifier)
         (arguments
           (number))))))
+
+================================================================================
+Matrix: Line of Commas Only
+================================================================================
+
+f({"" ... c
+
+,
+... c
+})
+x = [1
+,
+];
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (function_call
+    (identifier)
+    (arguments
+      (cell
+        (row
+          (string)
+          (line_continuation))
+        (line_continuation))))
+  (assignment
+    (identifier)
+    (matrix
+      (row
+        (number)))))

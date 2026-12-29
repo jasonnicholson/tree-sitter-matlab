@@ -184,8 +184,10 @@ static inline bool consume_whitespaces_once(TSLexer* lexer)
             consume_char('\n', lexer);
             return true;
         }
+        // Released MATLAB also takes a \n\r as one line end.
         if (lexer->lookahead == '\n') {
             advance(lexer);
+            consume_char('\r', lexer);
             return true;
         }
         advance(lexer);
@@ -331,14 +333,23 @@ static bool scan_comment(
     //       2 ...
     // }
     if (entry_delimiter && line_continuation) {
+        // Up to the line end only: a blank line after it still ends the row.
         consume_comment_line(lexer);
-        consume_whitespaces(lexer);
+        consume_whitespaces_once(lexer);
 
         lexer->mark_end(lexer);
         lexer->result_symbol = LINE_CONTINUATION;
 
-        // The token took the indentation of the next line, a comment there still starts it.
+        // After the indentation of the next line, the scan of an entry delimiter decides. A
+        // comment there still starts its line.
+        const bool is_indented = is_blank(lexer->lookahead);
+        while (is_blank(lexer->lookahead)) {
+            advance(lexer);
+        }
         scanner->is_line_start = lexer->lookahead == '%';
+        if (is_indented) {
+            return true;
+        }
 
         const bool is_alpha = iswalpha(lexer->lookahead);
         const bool is_digit = iswdigit(lexer->lookahead);
@@ -1173,6 +1184,17 @@ static bool scan_entry_delimiter(TSLexer* lexer, int skipped)
     lexer->result_symbol = ENTRY_DELIMITER;
 
     if (skipped & 2) {
+        // A line with only commas, as after `...` and a blank line: MATLAB drops it, and the parser
+        // cannot read a row of a `,` alone. The first `,` ends the row before it.
+        if (lexer->lookahead == ',') {
+            advance(lexer);
+            lexer->mark_end(lexer);
+            while (is_blank(lexer->lookahead) || lexer->lookahead == ',') {
+                advance(lexer);
+            }
+            return lexer->eof(lexer) || lexer->lookahead == '\n' || lexer->lookahead == '\r'
+                   || lexer->lookahead == ']' || lexer->lookahead == '}' || lexer->lookahead == '%';
+        }
         return false;
     }
 

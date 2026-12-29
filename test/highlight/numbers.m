@@ -1,0 +1,10 @@
+r = 1./x;
+%    ^ operator
+r = 2.*x;
+%    ^ operator
+r = 3.^x;
+%    ^ operator
+r = 4.';
+%    ^ operator
+r = 1.+2;
+%    ^ number

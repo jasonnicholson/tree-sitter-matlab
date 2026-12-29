@@ -88,6 +88,7 @@ module.exports = grammar({
     $._unclosed_block_comment,
     $._block_comment_end,
     $._before_block_comment,
+    $._number_point,
     $.error_sentinel,
   ],
 
@@ -1182,7 +1183,12 @@ module.exports = grammar({
       ),
 
     number: ($) => choice(
-      /(\d+|\d+\.\d*|\.\d+)([eEdD][+-]?\d+)?[ij]?/,
+      // Digits and a point that MATLAB gives to the number, as in `1.` and `1.+2`. The scanner
+      // gives them, and no point before an element-wise operator: `1./x` is `1` and `./`.
+      $._number_point,
+      /\d+/,
+      /\d+\.?([eEdD][+-]?\d+[ij]?|[ij])/,
+      /\d*\.\d+([eEdD][+-]?\d+)?[ij]?/,
       /0[xX][\dA-Fa-f]+([suSU](8|16|32|64))?/,
       /0[bB][01]+([suSU](8|16|32|64))?/
     ),

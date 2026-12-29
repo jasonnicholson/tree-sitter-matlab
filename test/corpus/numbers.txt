@@ -215,3 +215,131 @@ Number: Hexadecimals and Binaries
   (number)
   (number)
   (number))
+
+================================================================================
+Numbers: Point Before an Element-wise Operator
+================================================================================
+
+r = 1./x;
+r = 2.*x + 3.^2 - 4.\y;
+r = 1.';
+r = 1.+2;
+r = [1./x 2.];
+r = x(1./2);
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (assignment
+    (identifier)
+    (binary_operator
+      (number)
+      (identifier)))
+  (assignment
+    (identifier)
+    (binary_operator
+      (binary_operator
+        (binary_operator
+          (number)
+          (identifier))
+        (binary_operator
+          (number)
+          (number)))
+      (binary_operator
+        (number)
+        (identifier))))
+  (assignment
+    (identifier)
+    (postfix_operator
+      (number)))
+  (assignment
+    (identifier)
+    (binary_operator
+      (number)
+      (number)))
+  (assignment
+    (identifier)
+    (matrix
+      (row
+        (binary_operator
+          (number)
+          (identifier))
+        (number))))
+  (assignment
+    (identifier)
+    (function_call
+      (identifier)
+      (arguments
+        (binary_operator
+          (number)
+          (number))))))
+
+================================================================================
+Numbers: Point After a Number Before Another Point
+================================================================================
+
+x = 1....
+  + 2;
+y = 1..';
+z = [1 ...
+.5];
+w = 1 ...
+...
+  + 2;
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (assignment
+    (identifier)
+    (binary_operator
+      (number)
+      (line_continuation)
+      (number)))
+  (assignment
+    (identifier)
+    (postfix_operator
+      (number)))
+  (assignment
+    (identifier)
+    (matrix
+      (row
+        (number)
+        (line_continuation)
+        (number))))
+  (assignment
+    (identifier)
+    (binary_operator
+      (number)
+      (line_continuation)
+      (line_continuation)
+      (number))))
+
+================================================================================
+Numbers: Point at the End of a Row
+================================================================================
+
+x = [1., 2.,
+     3., 4.];
+c = {1.,
+2.};
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (assignment
+    (identifier)
+    (matrix
+      (row
+        (number)
+        (number))
+      (row
+        (number)
+        (number))))
+  (assignment
+    (identifier)
+    (cell
+      (row
+        (number))
+      (row
+        (number)))))

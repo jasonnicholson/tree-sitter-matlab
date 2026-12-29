@@ -43,6 +43,7 @@ enum TokenType {
     UNCLOSED_BLOCK_COMMENT,
     BLOCK_COMMENT_END,
     BEFORE_BLOCK_COMMENT,
+    NUMBER_POINT,
     ERROR_SENTINEL,
 };
 
@@ -1536,6 +1537,37 @@ static bool scan_identifier(TSLexer* lexer)
     return false;
 }
 
+// A digit of a MATLAB number: only 0 to 9, whatever else the C library takes for a digit.
+static inline bool is_ascii_digit(const uint32_t chr)
+{
+    return chr >= '0' && chr <= '9';
+}
+
+// With the lexer on a digit: the digits and a point right after them, when MATLAB gives that
+// point to the number, as in `1.`, `1.+2`, `1....` and `1..'`. It gives none before an
+// element-wise operator, as in `1./x`, `1.*x`, `1.^x`, `1.\x` and `1.'`, nor when more of the
+// number follows, as in `1.5`, `1.e3` and `1.i`: the grammar reads those numbers. `1...` is `1.`
+// and `..`, an error for MATLAB too, and `[1..5]`, which MATLAB rejects, gets no point.
+static bool scan_number_point(TSLexer* lexer)
+{
+    while (is_ascii_digit(lexer->lookahead)) {
+        advance(lexer);
+    }
+    if (!consume_char('.', lexer)) {
+        return false;
+    }
+    lexer->mark_end(lexer);
+    lexer->result_symbol = NUMBER_POINT;
+    const uint32_t next = lexer->lookahead;
+    if (next == '.') {
+        advance(lexer);
+        return !is_ascii_digit(lexer->lookahead);
+    }
+    return !is_ascii_digit(next) && next != '/' && next != '*' && next != '^' && next != '\\'
+           && next != '\'' && next != 'e' && next != 'E' && next != 'd' && next != 'D'
+           && next != 'i' && next != 'j';
+}
+
 static bool scan_transpose(TSLexer* lexer)
 {
     if (lexer->lookahead == '\'') {
@@ -1654,14 +1686,23 @@ bool tree_sitter_matlab_external_scanner_scan(void* payload, TSLexer* lexer, con
                 return scan_string_open(scanner, lexer);
             }
 
+            // Not after a line end that was skipped as white space: there the line end can end a
+            // row first, as in `[1., 2.,` and `3.]` on the next line.
+            const bool is_number_start = valid_symbols[NUMBER_POINT]
+                                         && !valid_symbols[ERROR_SENTINEL] && (skipped & 2) == 0
+                                         && is_ascii_digit(lexer->lookahead);
             if (!scanner->line_continuation) {
                 if (valid_symbols[MULTIOUTPUT_VARIABLE_START] && lexer->lookahead == '[') {
                     return scan_multioutput_var_start(lexer);
                 }
 
-                if (valid_symbols[ENTRY_DELIMITER]) {
+                if (valid_symbols[ENTRY_DELIMITER] && !(is_number_start && skipped == 0)) {
                     return scan_entry_delimiter(lexer, skipped);
                 }
+            }
+
+            if (is_number_start) {
+                return scan_number_point(lexer);
             }
 
             if (valid_symbols[COMMAND_NAME]) {

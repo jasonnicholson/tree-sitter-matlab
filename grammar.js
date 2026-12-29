@@ -1104,6 +1104,10 @@ module.exports = grammar({
         ),
         optional($.function_arguments),
       ),
+    // A method named `end`, declared without a body: `n = end(obj, k)`. A rule of its own, so that
+    // the alias names the whole signature and not each of its parts.
+    _end_function_signature: ($) =>
+      seq($.function_output, field('name', alias('end', $.identifier)), $.function_arguments),
     _dotted_name: ($) => seq($.identifier, repeat1(seq('.', $.identifier))),
     methods: ($) =>
       seq(
@@ -1114,7 +1118,7 @@ module.exports = grammar({
           seq(
             choice(
               $.comment,
-              alias(seq($.function_output, field('name', alias('end', $.identifier)), $.function_arguments), $.function_signature),
+              alias($._end_function_signature, $.function_signature),
               $.function_signature,
               alias($._function_definition_with_end, $.function_definition)),
             repeat($._end_of_line)),

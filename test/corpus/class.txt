@@ -426,6 +426,41 @@ end
         (identifier)))))
 
 ================================================================================
+Class Definition: External Method Named end
+================================================================================
+
+classdef Class
+    methods
+        n = end(obj, k, m)
+        [a, b] = end(obj, k)
+    end
+end
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (class_definition
+    (identifier)
+    (methods
+      (function_signature
+        (function_output
+          (identifier))
+        (identifier)
+        (function_arguments
+          (identifier)
+          (identifier)
+          (identifier)))
+      (function_signature
+        (function_output
+          (multioutput_variable
+            (identifier)
+            (identifier)))
+        (identifier)
+        (function_arguments
+          (identifier)
+          (identifier))))))
+
+================================================================================
 Class Definition: Abstract Methods With Dotted Names
 ================================================================================
 

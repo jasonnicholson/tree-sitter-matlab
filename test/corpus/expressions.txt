@@ -135,6 +135,87 @@ Unary Expressions: Simple
       (identifier))))
 
 ================================================================================
+Unary Expressions: Not in an Argument
+================================================================================
+
+r = any(~a & b);
+r = f(~a | b, ~c == d);
+r = f(~a * b);
+r = f(~a:b);
+r = f(~a^2);
+x(~m & y, :) = [];
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (assignment
+    (identifier)
+    (function_call
+      (identifier)
+      (arguments
+        (binary_operator
+          (not_operator
+            (_expression
+              (identifier)))
+          (identifier)))))
+  (assignment
+    (identifier)
+    (function_call
+      (identifier)
+      (arguments
+        (binary_operator
+          (not_operator
+            (_expression
+              (identifier)))
+          (identifier))
+        (comparison_operator
+          (not_operator
+            (_expression
+              (identifier)))
+          (identifier)))))
+  (assignment
+    (identifier)
+    (function_call
+      (identifier)
+      (arguments
+        (binary_operator
+          (not_operator
+            (_expression
+              (identifier)))
+          (identifier)))))
+  (assignment
+    (identifier)
+    (function_call
+      (identifier)
+      (arguments
+        (range
+          (not_operator
+            (_expression
+              (identifier)))
+          (identifier)))))
+  (assignment
+    (identifier)
+    (function_call
+      (identifier)
+      (arguments
+        (not_operator
+          (_expression
+            (binary_operator
+              (identifier)
+              (number)))))))
+  (assignment
+    (function_call
+      (identifier)
+      (arguments
+        (binary_operator
+          (not_operator
+            (_expression
+              (identifier)))
+          (identifier))
+        (spread_operator)))
+    (matrix)))
+
+================================================================================
 Comparison Expressions: Simple Expressions
 ================================================================================
 

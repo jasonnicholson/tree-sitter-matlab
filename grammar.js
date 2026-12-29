@@ -447,7 +447,20 @@ module.exports = grammar({
           $._index_expression,
         ),
       ),
-    _index_not_operator: ($) => prec(PREC.not + 1, seq('~', alias($._index_expression, $._expression))),
+    // `~` binds more tightly than all binary operators but the powers: `~a & b` is `(~a) & b`.
+    _index_not_operator: ($) =>
+      prec(
+        PREC.unary + 1,
+        seq(
+          '~',
+          choice(
+            alias($._index_binary_expression, $._expression),
+            alias($._index_not_operand, $._expression),
+          ),
+        ),
+      ),
+    _index_not_operand: ($) =>
+      prec(1, choice($.handle_operator, $.lambda, $.metaclass_operator)),
     _index_unary_operator: ($) =>
       prec(
         PREC.unary + 1,

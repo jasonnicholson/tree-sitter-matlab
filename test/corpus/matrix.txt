@@ -608,6 +608,201 @@ c = {'a',
           (string_content))))))
 
 ================================================================================
+Matrix: Tilde With an Operand
+================================================================================
+
+r = [1 ~~a];
+r = {1 ~~a};
+r = [~ a];
+r = [1 ~ ~a];
+[~, i] = max(x);
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (assignment
+    (identifier)
+    (matrix
+      (row
+        (number)
+        (not_operator
+          (not_operator
+            (identifier))))))
+  (assignment
+    (identifier)
+    (cell
+      (row
+        (number)
+        (not_operator
+          (not_operator
+            (identifier))))))
+  (assignment
+    (identifier)
+    (matrix
+      (row
+        (not_operator
+          (identifier)))))
+  (assignment
+    (identifier)
+    (matrix
+      (row
+        (number)
+        (not_operator
+          (not_operator
+            (identifier))))))
+  (assignment
+    (multioutput_variable
+      (ignored_argument)
+      (identifier))
+    (function_call
+      (identifier)
+      (arguments
+        (identifier)))))
+
+================================================================================
+Matrix: Tilde With Its Operand on the Next Line
+================================================================================
+
+r = [~ ...
+b];
+r = [1 ~ ...
+b];
+r = {a, ~ ...
+b};
+r = [~ ...
+%{
+%}
+b];
+r = [~ ...
+, b];
+r = [a ~ ...
+, b];
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (assignment
+    (identifier)
+    (matrix
+      (row
+        (not_operator
+          (line_continuation)
+          (identifier)))))
+  (assignment
+    (identifier)
+    (matrix
+      (row
+        (number)
+        (not_operator
+          (line_continuation)
+          (identifier)))))
+  (assignment
+    (identifier)
+    (cell
+      (row
+        (identifier)
+        (not_operator
+          (line_continuation)
+          (identifier)))))
+  (assignment
+    (identifier)
+    (matrix
+      (row
+        (not_operator
+          (line_continuation)
+          (comment)
+          (identifier)))))
+  (assignment
+    (identifier)
+    (matrix
+      (row
+        (ignored_argument)
+        (line_continuation)
+        (identifier))))
+  (assignment
+    (identifier)
+    (matrix
+      (row
+        (identifier)
+        (ignored_argument)
+        (line_continuation)
+        (identifier)))))
+
+================================================================================
+Matrix: Tilde Before a Number That Starts With a Point
+================================================================================
+
+r = [~ .5];
+r = [~.5];
+r = [1 ~ .5];
+r = {~ .5};
+r = [~ ...
+.5];
+r = [~ ...
+%{
+%}
+.5];
+r = [a .5];
+r = [a ~ .5];
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (assignment
+    (identifier)
+    (matrix
+      (row
+        (not_operator
+          (number)))))
+  (assignment
+    (identifier)
+    (matrix
+      (row
+        (not_operator
+          (number)))))
+  (assignment
+    (identifier)
+    (matrix
+      (row
+        (number)
+        (not_operator
+          (number)))))
+  (assignment
+    (identifier)
+    (cell
+      (row
+        (not_operator
+          (number)))))
+  (assignment
+    (identifier)
+    (matrix
+      (row
+        (not_operator
+          (line_continuation)
+          (number)))))
+  (assignment
+    (identifier)
+    (matrix
+      (row
+        (not_operator
+          (line_continuation)
+          (comment)
+          (number)))))
+  (assignment
+    (identifier)
+    (matrix
+      (row
+        (identifier)
+        (number))))
+  (assignment
+    (identifier)
+    (matrix
+      (row
+        (identifier)
+        (not_operator
+          (number))))))
+
+================================================================================
 Matrix: Transpose in cell
 ================================================================================
 

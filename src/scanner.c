@@ -347,8 +347,9 @@ static inline bool consume_rest_of_block_line(TSLexer* lexer)
 
 // With the lexer at the start of the next line of a row, after a `...` or a block comment that
 // took the line end: whether an entry delimiter comes first. After the indentation of the line,
-// the scan of an entry delimiter decides. A comment there still starts its line.
-static void go_on_with_row(Scanner* scanner, TSLexer* lexer)
+// the scan of an entry delimiter decides. A comment there still starts its line. Right after a
+// `~`, what starts the line is its operand, as on one line, so no element ends.
+static void go_on_with_row(Scanner* scanner, TSLexer* lexer, bool is_after_tilde)
 {
     const bool is_indented = is_blank(lexer->lookahead);
     while (is_blank(lexer->lookahead)) {
@@ -356,7 +357,7 @@ static void go_on_with_row(Scanner* scanner, TSLexer* lexer)
     }
     scanner->is_line_start = lexer->lookahead == '%';
     scanner->is_after_continuation = lexer->lookahead == '%';
-    if (is_indented) {
+    if (is_indented || is_after_tilde) {
         return;
     }
 
@@ -416,7 +417,8 @@ static bool scan_comment(
     int skipped,
     bool line_start,
     bool is_error,
-    bool is_after_continuation)
+    bool is_after_continuation,
+    bool is_after_tilde)
 {
     const bool percent = lexer->lookahead == '%';
     if (!percent) {
@@ -428,9 +430,9 @@ static bool scan_comment(
 
     // Since we cannot look multiple chars ahead in the main function, this
     // ended up being handled here. It allows the correct detection of numbers
-    // like .5 inside matrices/cells: [0 .5].
+    // like .5 inside matrices/cells: [0 .5]. Right after a `~`, the number is its operand.
     if (entry_delimiter && !percent && !line_continuation) {
-        if (iswdigit(lexer->lookahead)) {
+        if (iswdigit(lexer->lookahead) && !is_after_tilde) {
             lexer->result_symbol = ENTRY_DELIMITER;
             return true;
         }
@@ -455,7 +457,7 @@ static bool scan_comment(
         lexer->mark_end(lexer);
         lexer->result_symbol = LINE_CONTINUATION;
 
-        go_on_with_row(scanner, lexer);
+        go_on_with_row(scanner, lexer, is_after_tilde);
         return true;
     }
 
@@ -529,7 +531,7 @@ static bool scan_comment(
         if (level == 0 && is_at_next_line && is_after_continuation && !scanner->is_inside_command) {
             lexer->mark_end(lexer);
             if (entry_delimiter) {
-                go_on_with_row(scanner, lexer);
+                go_on_with_row(scanner, lexer, is_after_tilde);
             } else {
                 while (is_blank(lexer->lookahead)) {
                     advance(lexer);
@@ -582,7 +584,7 @@ static bool scan_comment(
         }
 
         if (lexer->lookahead == '%') {
-            return scan_comment(scanner, lexer, false, false, 0, true, false, false);
+            return scan_comment(scanner, lexer, false, false, 0, true, false, false, false);
         }
 
         return true;
@@ -1109,7 +1111,7 @@ static bool scan_command_argument(Scanner* scanner, TSLexer* lexer)
                 lexer->result_symbol = COMMENT;
                 return true;
             }
-            return scan_comment(scanner, lexer, false, false, 0, false, false, false);
+            return scan_comment(scanner, lexer, false, false, 0, false, false, false, false);
         }
 
         // Line continuation
@@ -1649,6 +1651,10 @@ bool tree_sitter_matlab_external_scanner_scan(void* payload, TSLexer* lexer, con
             is_comment = scanner->line_continuation && skipped == 0 && lexer->lookahead == '.'
                          && !dot_on_continued_line;
         }
+        // Right after a `~` an element can end or go on. Only there can both an element end and a
+        // name start.
+        const bool is_after_tilde = valid_symbols[ENTRY_DELIMITER] && valid_symbols[IDENTIFIER]
+                                    && !valid_symbols[ERROR_SENTINEL];
         if (is_comment && valid_symbols[COMMENT]) {
             return scan_comment(
                 scanner,
@@ -1658,7 +1664,8 @@ bool tree_sitter_matlab_external_scanner_scan(void* payload, TSLexer* lexer, con
                 scanner->is_inside_command ? skipped & 1 : skipped,
                 line_start,
                 valid_symbols[ERROR_SENTINEL],
-                is_after_continuation);
+                is_after_continuation,
+                is_after_tilde);
         }
 
         if (!scanner->is_inside_command) {
@@ -1696,7 +1703,15 @@ bool tree_sitter_matlab_external_scanner_scan(void* payload, TSLexer* lexer, con
                     return scan_multioutput_var_start(lexer);
                 }
 
-                if (valid_symbols[ENTRY_DELIMITER] && !(is_number_start && skipped == 0)) {
+                // A `~` with an operand after it, also after blanks, is never the bare `~` of
+                // `[~, i]` for MATLAB, so no element ends there.
+                const bool is_operand = !lexer->eof(lexer) && lexer->lookahead != ','
+                                        && lexer->lookahead != ';' && lexer->lookahead != ']'
+                                        && lexer->lookahead != '}' && lexer->lookahead != ')'
+                                        && lexer->lookahead != '=' && lexer->lookahead != '%'
+                                        && lexer->lookahead != '\n' && lexer->lookahead != '\r';
+                if (valid_symbols[ENTRY_DELIMITER] && !(is_after_tilde && is_operand)
+                    && !(is_number_start && skipped == 0)) {
                     return scan_entry_delimiter(lexer, skipped);
                 }
             }
@@ -1734,7 +1749,8 @@ bool tree_sitter_matlab_external_scanner_scan(void* payload, TSLexer* lexer, con
                     skipped & 1,
                     false,
                     valid_symbols[ERROR_SENTINEL],
-                    is_after_continuation);
+                    is_after_continuation,
+                    false);
             }
         }
     } else {

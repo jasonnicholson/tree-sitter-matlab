@@ -409,6 +409,46 @@ f ...
       (number))))
 
 ================================================================================
+Command Call: Argument With a Dot After a Line Continuation
+================================================================================
+
+foo a...
+  .b
+foo a...
+.b
+foo a...
+  ./b
+foo a...
+  .b...
+  .c
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (command
+    (command_name)
+    (command_argument)
+    (line_continuation)
+    (command_argument))
+  (command
+    (command_name)
+    (command_argument)
+    (line_continuation)
+    (command_argument))
+  (command
+    (command_name)
+    (command_argument)
+    (line_continuation)
+    (command_argument))
+  (command
+    (command_name)
+    (command_argument)
+    (line_continuation)
+    (command_argument)
+    (line_continuation)
+    (command_argument)))
+
+================================================================================
 Command Call: Shell Escape Without Arguments
 ================================================================================
 

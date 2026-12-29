@@ -265,6 +265,18 @@ static inline bool consume_block_whitespaces(TSLexer* lexer)
     return ended;
 }
 
+// A line continuation outside of a matrix takes its line end too.
+static void take_line_end_of_continuation(Scanner* scanner, TSLexer* lexer)
+{
+    const bool is_new_line = consume_whitespaces_once(lexer);
+    lexer->mark_end(lexer);
+    // As in a matrix, note in the state that a comment starts its line.
+    while (is_blank(lexer->lookahead)) {
+        advance(lexer);
+    }
+    scanner->is_line_start = is_new_line && lexer->lookahead == '%';
+}
+
 // NOLINTNEXTLINE(*misc-no-recursion)
 static bool scan_comment(
     Scanner* scanner,
@@ -411,13 +423,7 @@ static bool scan_comment(
             }
         } else {
             lexer->result_symbol = LINE_CONTINUATION;
-            const bool is_new_line = consume_whitespaces_once(lexer);
-            lexer->mark_end(lexer);
-            // As in a matrix, note in the state that a comment starts its line.
-            while (is_blank(lexer->lookahead)) {
-                advance(lexer);
-            }
-            scanner->is_line_start = is_new_line && lexer->lookahead == '%';
+            take_line_end_of_continuation(scanner, lexer);
             return true;
         }
 
@@ -856,6 +862,10 @@ static bool scan_command_argument(Scanner* scanner, TSLexer* lexer)
                         consume_comment_line(lexer);
                         lexer->result_symbol = LINE_CONTINUATION;
                         lexer->mark_end(lexer);
+                        // On the line after `a...`, as the first `...` did.
+                        if (scanner->line_continuation) {
+                            take_line_end_of_continuation(scanner, lexer);
+                        }
                     }
                     return true;
                 }
@@ -1281,8 +1291,15 @@ bool tree_sitter_matlab_external_scanner_scan(void* payload, TSLexer* lexer, con
             return true;
         }
 
+        // On the line after an argument that ended at `...`, a `.` at the start can also start an
+        // argument, as in `foo a...` and `.b` on the next line: the command argument decides.
+        const bool dot_on_continued_line = scanner->is_inside_command && scanner->line_continuation
+                                           && lexer->lookahead == '.' && (skipped & 2) == 0
+                                           && lexer->get_column(lexer) == skipped_count;
+
         if ((scanner->line_continuation || !scanner->is_inside_command) && valid_symbols[COMMENT]
-            && (lexer->lookahead == '%' || ((skipped & 2) == 0 && lexer->lookahead == '.'))) {
+            && (lexer->lookahead == '%'
+                || ((skipped & 2) == 0 && lexer->lookahead == '.' && !dot_on_continued_line))) {
             const bool line_start = lexer->lookahead == '%'
                                     && (is_line_start
                                         || ((skipped & 2) == 0
@@ -1340,6 +1357,18 @@ bool tree_sitter_matlab_external_scanner_scan(void* payload, TSLexer* lexer, con
         } else {
             if (valid_symbols[COMMAND_ARGUMENT]) {
                 return scan_command_argument(scanner, lexer);
+            }
+            // When the parser has already ended the command, as when it takes the command again
+            // from the tree before an edit, a `...` after an argument is still a continuation.
+            if (scanner->line_continuation && lexer->lookahead == '.' && valid_symbols[COMMENT]) {
+                return scan_comment(
+                    scanner,
+                    lexer,
+                    valid_symbols[ENTRY_DELIMITER],
+                    valid_symbols[CTRANSPOSE],
+                    skipped & 1,
+                    false,
+                    valid_symbols[ERROR_SENTINEL]);
             }
         }
     } else {

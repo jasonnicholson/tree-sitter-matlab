@@ -229,6 +229,93 @@ Unary Expressions: Simple
       (identifier))))
 
 ================================================================================
+Unary Expressions: Sign and Not Before a Power
+================================================================================
+
+x = -x^2;
+x = ~a^2;
+x = 2^-a^2;
+x = -a^2';
+x = [1 -a^2];
+f(-a^2, x(-end))
+x = a^-~b^c;
+x = f(a^-~b^c);
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (assignment
+    (identifier)
+    (unary_operator
+      (binary_operator
+        (identifier)
+        (number))))
+  (assignment
+    (identifier)
+    (not_operator
+      (binary_operator
+        (identifier)
+        (number))))
+  (assignment
+    (identifier)
+    (binary_operator
+      (binary_operator
+        (number)
+        (unary_operator
+          (identifier)))
+      (number)))
+  (assignment
+    (identifier)
+    (unary_operator
+      (postfix_operator
+        (binary_operator
+          (identifier)
+          (number)))))
+  (assignment
+    (identifier)
+    (matrix
+      (row
+        (number)
+        (unary_operator
+          (binary_operator
+            (identifier)
+            (number))))))
+  (function_call
+    (identifier)
+    (arguments
+      (unary_operator
+        (binary_operator
+          (identifier)
+          (number)))
+      (function_call
+        (identifier)
+        (arguments
+          (unary_operator
+            (end_keyword))))))
+  (assignment
+    (identifier)
+    (binary_operator
+      (identifier)
+      (unary_operator
+        (not_operator
+          (binary_operator
+            (identifier)
+            (identifier))))))
+  (assignment
+    (identifier)
+    (function_call
+      (identifier)
+      (arguments
+        (binary_operator
+          (identifier)
+          (unary_operator
+            (not_operator
+              (_expression
+                (binary_operator
+                  (identifier)
+                  (identifier))))))))))
+
+================================================================================
 Unary Expressions: Not in an Argument
 ================================================================================
 

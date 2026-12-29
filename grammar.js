@@ -217,11 +217,11 @@ module.exports = grammar({
         $.metaclass_operator,
         $.identifier,
         $.matrix,
-        $.not_operator,
+        alias($._power_not_operator, $.not_operator),
         $.number,
         $.parenthesis,
         $.string,
-        $.unary_operator,
+        alias($._power_unary_operator, $.unary_operator),
       ),
     // An operand of an arithmetic operator wins where an expression can also end: in
     // `if a < b - 1`, `- 1` is no statement.
@@ -252,11 +252,35 @@ module.exports = grammar({
         choice($._binary_expression, $.range, $.end_keyword),
         choice($._binary_expression, $.range),
       ),
+    // A sign binds less tightly than a power: `-x^2` is `-(x^2)`.
     unary_operator: ($) =>
+      prec(PREC.unary, seq(choice('+', '-'), field('operand', $._arithmetic_operand))),
+    // After a power, a sign takes no power: `2^-a^2` is `(2^(-a))^2`.
+    _power_unary_operator: ($) =>
+      prec(PREC.unary, seq(choice('+', '-'), field('operand', $._power_unary_operand))),
+    _power_not_operator: ($) => prec(PREC.unary, seq('~', $._power_unary_operand)),
+    // A second sign or `~` takes a power again: `a^-~b^c` is `a^(-(~(b^c)))`.
+    _power_unary_operand: ($) =>
+      choice(
+        $.cell,
+        $.field_expression,
+        $.function_call,
+        $.handle_operator,
+        $.metaclass_operator,
+        $.identifier,
+        $.matrix,
+        $.not_operator,
+        $.number,
+        $.parenthesis,
+        alias($._power_postfix_operator, $.postfix_operator),
+        $.string,
+        $.unary_operator,
+      ),
+    // `a^-b'` is `a^(-(b'))`.
+    _power_postfix_operator: ($) =>
       prec(
-        PREC.unary,
+        PREC.postfix,
         seq(
-          choice('+', '-'),
           field(
             'operand',
             choice(
@@ -265,14 +289,13 @@ module.exports = grammar({
               $.function_call,
               $.identifier,
               $.matrix,
-              $.not_operator,
               $.number,
               $.parenthesis,
-              $.postfix_operator,
+              alias($._power_postfix_operator, $.postfix_operator),
               $.string,
-              $.unary_operator,
             ),
           ),
+          choice(alias($._transpose, "'"), alias($._ctranspose, ".'")),
         ),
       ),
 
@@ -320,22 +343,12 @@ module.exports = grammar({
         ),
       ),
 
-    not_operator: ($) => prec(PREC.not, seq('~', choice(
-      $.cell,
-      $.function_call,
-      $.handle_operator,
-      $.identifier,
-      $.matrix,
-      $.metaclass_operator,
-      $.not_operator,
-      $.number,
-      $.parenthesis,
-      $.postfix_operator,
-      $.range,
-      $.string,
-      $.unary_operator,
-      $.field_expression,
-    ))),
+    // `~` binds less tightly than a power: `~a^2` is `~(a^2)`.
+    not_operator: ($) =>
+      prec(
+        PREC.unary,
+        seq('~', choice($._arithmetic_operand, $.range)),
+      ),
 
     metaclass_operator: ($) => prec.left(seq('?', seq($.identifier, repeat(seq('.', $.identifier))))),
 
@@ -528,28 +541,9 @@ module.exports = grammar({
     _index_not_operand: ($) =>
       prec(1, $.lambda),
     _index_unary_operator: ($) =>
-      prec(
-        PREC.unary + 1,
-        seq(
-          choice('+', '-'),
-          field(
-            'operand',
-            choice(
-              $.cell,
-              $.field_expression,
-              $.function_call,
-              $.identifier,
-              alias($._index_matrix, $.matrix),
-              alias($._index_not_operator, $.not_operator),
-              $.number,
-              alias($._index_parenthesis, $.parenthesis),
-              alias($._index_postfix_operator, $.postfix_operator),
-              $.string,
-              alias($._index_unary_operator, $.unary_operator),
-            ),
-          ),
-        ),
-      ),
+      prec(PREC.unary + 1, seq(choice('+', '-'), field('operand', $._index_arithmetic_operand))),
+    _index_power_unary_operator: ($) =>
+      prec(PREC.unary + 1, seq(choice('+', '-'), field('operand', $._index_power_unary_operand))),
     _index_postfix_operator: ($) =>
       prec(
         PREC.postfix + 1,
@@ -683,7 +677,7 @@ module.exports = grammar({
         $.number,
         alias($._index_parenthesis, $.parenthesis),
         $.string,
-        alias($._index_unary_operator, $.unary_operator),
+        alias($._index_power_unary_operator, $.unary_operator),
       ),
     // After a power, `~` takes no power either: `a^~b^c` is `(a^(~b))^c`.
     _index_power_not_operator: ($) =>

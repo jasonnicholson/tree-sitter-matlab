@@ -21,10 +21,16 @@ class TestLanguage(TestCase):
         self.assertGreater(source.count(b"\r"), source.count(b"\r\n"))
 
     def test_embedded_nul_is_not_eof(self):
+        # For MATLAB a NUL byte starts a comment up to the line end; the code after it still runs.
         parser = tree_sitter.Parser(tree_sitter.Language(tree_sitter_matlab.language()))
         for source in (b"pwd\x00\n", b"x = 1;\x00\ny = 2;"):
             with self.subTest(source=source):
-                self.assertTrue(parser.parse(source).root_node.has_error)
+                root = parser.parse(source).root_node
+                self.assertFalse(root.has_error)
+                self.assertIn("comment", [child.type for child in root.children])
+                self.assertEqual(root.end_byte, len(source))
+        root = parser.parse(b"x = 1;\x00\ny = 2;").root_node
+        self.assertEqual([child.type for child in root.named_children], ["assignment", "comment", "assignment"])
 
     def test_crlf_comment_ranges(self):
         parser = tree_sitter.Parser(tree_sitter.Language(tree_sitter_matlab.language()))

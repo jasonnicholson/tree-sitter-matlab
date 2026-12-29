@@ -662,7 +662,8 @@ static bool has_equals_on_line(TSLexer* lexer, int depth)
                 return false;
             }
             depth--;
-        } else if (chr == '%' || (depth == 0 && chr == ',')) {
+        } else if (chr == '%' || chr == 0 || (depth == 0 && chr == ',')) {
+            // A NUL byte starts a comment, as `%` does.
             return false;
         } else if (chr == '=') {
             return depth == 0;
@@ -786,8 +787,9 @@ skip_command_check:
         return true;
     }
 
-    // `catch err%comment`: the comment does not change the caught name.
-    if (is_catch_identifier && lexer->lookahead == '%') {
+    // `catch err%comment`: the comment does not change the caught name. A NUL starts one too.
+    if (is_catch_identifier
+        && (lexer->lookahead == '%' || (lexer->lookahead == 0 && !lexer->eof(lexer)))) {
         lexer->result_symbol = CATCH_IDENTIFIER;
         return true;
     }
@@ -849,9 +851,9 @@ skip_command_check:
             }
         }
 
-        // Nothing follows: a command without arguments.
+        // Nothing follows: a command without arguments. A NUL byte starts a comment.
         if (is_line_comment || is_eol(lexer->lookahead) || lexer->eof(lexer)
-            || lexer->lookahead == '%') {
+            || lexer->lookahead == '%' || lexer->lookahead == 0) {
             scanner->is_inside_command = false;
             lexer->result_symbol = COMMAND_NAME;
             return true;
@@ -876,8 +878,9 @@ skip_command_check:
     }
 
     // Check for end-of-line again, since it may be that the user just put a
-    // space at the end, like `pwd ;`
-    if (is_eol(lexer->lookahead) || lexer->eof(lexer) || lexer->lookahead == '%') {
+    // space at the end, like `pwd ;`. A NUL byte starts a comment, as `%` does.
+    if (is_eol(lexer->lookahead) || lexer->eof(lexer) || lexer->lookahead == '%'
+        || lexer->lookahead == 0) {
         if (is_catch_identifier && (skipped & 4) == 0) {
             lexer->result_symbol = CATCH_IDENTIFIER;
             return true;
@@ -1089,13 +1092,20 @@ static bool scan_command_argument(Scanner* scanner, TSLexer* lexer)
             return true;
         }
 
-        // Line comment, finish.
-        if ((!quote || (quote && parens != 0)) && lexer->lookahead == '%') {
+        // Line comment, finish. A NUL byte also starts one.
+        const bool is_nul = lexer->lookahead == 0 && !lexer->eof(lexer);
+        if ((!quote || (quote && parens != 0)) && (lexer->lookahead == '%' || is_nul)) {
             scanner->is_inside_command = false;
             scanner->line_continuation = false;
             if (consumed) {
                 lexer->result_symbol = COMMAND_ARGUMENT;
                 lexer->mark_end(lexer);
+                return true;
+            }
+            if (is_nul) {
+                consume_comment_line(lexer);
+                lexer->mark_end(lexer);
+                lexer->result_symbol = COMMENT;
                 return true;
             }
             return scan_comment(scanner, lexer, false, false, 0, false, false, false);
@@ -1439,8 +1449,10 @@ static bool scan_entry_delimiter(TSLexer* lexer, int skipped)
             while (is_blank(lexer->lookahead) || lexer->lookahead == ',') {
                 advance(lexer);
             }
+            // A NUL byte starts a comment, as `%` does.
             return lexer->eof(lexer) || lexer->lookahead == '\n' || lexer->lookahead == '\r'
-                   || lexer->lookahead == ']' || lexer->lookahead == '}' || lexer->lookahead == '%';
+                   || lexer->lookahead == ']' || lexer->lookahead == '}' || lexer->lookahead == '%'
+                   || lexer->lookahead == 0;
         }
         return false;
     }
@@ -1560,6 +1572,16 @@ bool tree_sitter_matlab_external_scanner_scan(void* payload, TSLexer* lexer, con
 
         uint32_t skipped_count = 0;
         int skipped = skip_whitespaces(lexer, &skipped_count);
+
+        // For MATLAB a NUL byte starts a comment up to the line end, as `%` does. At the end of the
+        // file the lookahead is 0 too.
+        if (!scanner->is_inside_command && valid_symbols[COMMENT] && lexer->lookahead == 0
+            && !lexer->eof(lexer)) {
+            consume_comment_line(lexer);
+            lexer->mark_end(lexer);
+            lexer->result_symbol = COMMENT;
+            return true;
+        }
 
         // Outside of comments, strings and commands, a Ctrl-Z (0x1A) ends the file for MATLAB.
         if (!scanner->is_inside_command && valid_symbols[COMMENT] && lexer->lookahead == 0x1A) {

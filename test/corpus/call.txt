@@ -729,6 +729,39 @@ s . (1) = 2;
     (number)))
 
 ================================================================================
+Command Call: Name, Blank and Semicolon
+================================================================================
+
+cd ..;
+ls . ;
+drawnow ;
+figure ; plot(1)
+clc ,
+x	;
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (command
+    (command_name)
+    (command_argument))
+  (command
+    (command_name)
+    (command_argument))
+  (command
+    (command_name))
+  (command
+    (command_name))
+  (function_call
+    (identifier)
+    (arguments
+      (number)))
+  (command
+    (command_name))
+  (command
+    (command_name)))
+
+================================================================================
 Command Call: Shell Escape Without Arguments
 ================================================================================
 

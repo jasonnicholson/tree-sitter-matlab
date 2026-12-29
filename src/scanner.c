@@ -876,7 +876,11 @@ skip_command_check:
             lexer->result_symbol = CATCH_IDENTIFIER;
             return true;
         }
-        scanner->is_inside_command = !lexer->eof(lexer);
+        // `drawnow ;` is the name alone: the `;` or `,` ends the statement.
+        // After `cd .` or `cd ..` the dots are an argument that the line continuation test took.
+        scanner->is_inside_command = is_dot
+                                     || (!lexer->eof(lexer) && lexer->lookahead != ';'
+                                         && lexer->lookahead != ',');
         return true;
     }
 

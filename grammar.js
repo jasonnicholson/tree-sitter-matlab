@@ -880,7 +880,8 @@ module.exports = grammar({
       ),
 
     iterator: ($) => seq($.identifier, '=', $._expression),
-    parfor_options: ($) => choice($.number, $.identifier, $.field_expression, $.function_call, $.string),
+    // MATLAB takes any expression here: `parfor (i = 1:n, 2 * p)`.
+    parfor_options: ($) => $._expression,
     for_statement: ($) =>
       choice(
         seq(

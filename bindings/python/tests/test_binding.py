@@ -81,7 +81,11 @@ class TestLanguage(TestCase):
     def test_lf_cr_after_a_line_continuation(self):
         # MATLAB R2024b to R2026b read a \n\r as one line end: one row, and one command.
         parser = tree_sitter.Parser(tree_sitter.Language(tree_sitter_matlab.language()))
-        for source, kind, count in ((b"x = [1 ...\n\r 2];", "row", 1), (b"foo a...\n\r b\n", "command", 1)):
+        for source, kind, count in (
+            (b"x = [1 ...\n\r 2];", "row", 1),
+            (b"foo a...\n\r b\n", "command", 1),
+            (b"foo a ...\n%{\nb\n%}\n\r c\n", "command", 1),
+        ):
             with self.subTest(source=source):
                 root = parser.parse(source).root_node
                 self.assertFalse(root.has_error)

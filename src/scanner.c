@@ -317,6 +317,28 @@ static void take_line_end_of_continuation(Scanner* scanner, TSLexer* lexer)
     }
 }
 
+// Takes the white space up to the end of the line and that line end. Returns whether there was one.
+static inline bool consume_rest_of_block_line(TSLexer* lexer)
+{
+    while (iswspace_matlab(lexer->lookahead) && !is_block_line_end(lexer->lookahead)) {
+        advance(lexer);
+    }
+    if (consume_char('\r', lexer)) {
+        consume_char('\n', lexer);
+        return true;
+    }
+    // Released MATLAB also takes a \n\r as one line end.
+    if (consume_char('\n', lexer)) {
+        consume_char('\r', lexer);
+        return true;
+    }
+    if (is_block_line_end(lexer->lookahead)) {
+        advance(lexer);
+        return true;
+    }
+    return false;
+}
+
 // NOLINTNEXTLINE(*misc-no-recursion)
 static bool scan_comment(
     Scanner* scanner,
@@ -429,6 +451,8 @@ static bool scan_comment(
         // Otherwise, find the matching closing block. A delimiter must be alone on its
         // line, and the end of the file also ends a line.
         int level = 1;
+        // Whether the block ended with a line end, so that the lexer is at the next line.
+        bool is_at_next_line = false;
         while (level > 0 && !lexer->eof(lexer)) {
             consume_block_whitespaces(lexer);
             if (consume_char('%', lexer)) {
@@ -441,7 +465,13 @@ static bool scan_comment(
                     }
                 } else if (consume_char('}', lexer)) {
                     lexer->mark_end(lexer);
-                    if (consume_block_whitespaces(lexer) || lexer->eof(lexer)) {
+                    if (level == 1) {
+                        is_at_next_line = consume_rest_of_block_line(lexer);
+                        if (is_at_next_line || lexer->eof(lexer)) {
+                            level--;
+                            continue;
+                        }
+                    } else if (consume_block_whitespaces(lexer) || lexer->eof(lexer)) {
                         level--;
                         continue;
                     }
@@ -450,6 +480,19 @@ static bool scan_comment(
             // Not a delimiter: the rest of the line is text, even if it ends in one, as in `% %}`.
             consume_block_line(lexer);
             lexer->mark_end(lexer);
+        }
+
+        // A block on the line after `...` in a command: the line after the block decides, as
+        // after the `...`, whether the command goes on.
+        if (level == 0 && (is_at_next_line || lexer->eof(lexer)) && scanner->is_inside_command) {
+            while (is_blank(lexer->lookahead)) {
+                advance(lexer);
+            }
+            scanner->is_line_start = lexer->lookahead == '%' || lexer->lookahead == '.';
+            if (is_end_of_continued_command(lexer)) {
+                scanner->is_inside_command = false;
+                scanner->line_continuation = false;
+            }
         }
 
         // If the file ended with a block still open, the grammar expects a closing
@@ -925,6 +968,7 @@ static bool scan_command_argument(Scanner* scanner, TSLexer* lexer)
                             while (is_blank(lexer->lookahead)) {
                                 advance(lexer);
                             }
+                            scanner->is_line_start = lexer->lookahead == '%';
                             scanner->is_inside_command = !is_end_of_continued_command(lexer);
                         }
                     }
@@ -1371,7 +1415,12 @@ bool tree_sitter_matlab_external_scanner_scan(void* payload, TSLexer* lexer, con
                                            && (is_line_start
                                                || lexer->get_column(lexer) == skipped_count);
 
-        if ((scanner->line_continuation || !scanner->is_inside_command) && valid_symbols[COMMENT]
+        // In a command, a `%` at the start of a line comes after a `...` or a block comment: a
+        // block comment there does not end the command, and the line end before it is no token.
+        const bool comment_in_command = scanner->is_inside_command && is_line_start
+                                        && lexer->lookahead == '%';
+        if ((scanner->line_continuation || !scanner->is_inside_command || comment_in_command)
+            && valid_symbols[COMMENT]
             && (lexer->lookahead == '%'
                 || ((skipped & 2) == 0 && lexer->lookahead == '.' && !dot_on_continued_line))) {
             const bool line_start = lexer->lookahead == '%'
@@ -1383,7 +1432,7 @@ bool tree_sitter_matlab_external_scanner_scan(void* payload, TSLexer* lexer, con
                 lexer,
                 valid_symbols[ENTRY_DELIMITER],
                 valid_symbols[CTRANSPOSE],
-                skipped,
+                scanner->is_inside_command ? skipped & 1 : skipped,
                 line_start,
                 valid_symbols[ERROR_SENTINEL]);
         }

@@ -197,3 +197,20 @@ z = 3
     (identifier)
     (number))
   (comment))
+
+================================================================================
+EOF: Block Comment in a Command at the End of the File
+================================================================================
+
+foo a ...
+%{
+b
+%}
+--------------------------------------------------------------------------------
+
+(source_file
+  (command
+    (command_name)
+    (command_argument))
+  (line_continuation)
+  (comment))

@@ -533,6 +533,41 @@ e
     (command_name)))
 
 ================================================================================
+Command Call: Block Comment After a Line Continuation
+================================================================================
+
+foo a ...
+%{
+x
+%}
+y = 1;
+foo a ...
+  %{
+  x
+  %}
+
+b
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (command
+    (command_name)
+    (command_argument)
+    (line_continuation)
+    (comment)
+    (command_argument)
+    (command_argument)
+    (command_argument))
+  (command
+    (command_name)
+    (command_argument))
+  (line_continuation)
+  (comment)
+  (command
+    (command_name)))
+
+================================================================================
 Command Call: Shell Escape Without Arguments
 ================================================================================
 

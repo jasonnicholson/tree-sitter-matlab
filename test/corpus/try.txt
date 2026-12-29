@@ -158,3 +158,27 @@ end
       (block
         (command
           (command_name))))))
+
+================================================================================
+Try Statement: Comment Right After the Caught Name
+================================================================================
+
+try
+  first
+catch err%comment
+  second
+end
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (try_statement
+    (block
+      (command
+        (command_name)))
+    (catch_clause
+      (identifier)
+      (comment)
+      (block
+        (command
+          (command_name))))))

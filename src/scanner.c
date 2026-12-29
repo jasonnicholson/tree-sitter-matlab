@@ -786,6 +786,12 @@ skip_command_check:
         return true;
     }
 
+    // `catch err%comment`: the comment does not change the caught name.
+    if (is_catch_identifier && lexer->lookahead == '%') {
+        lexer->result_symbol = CATCH_IDENTIFIER;
+        return true;
+    }
+
     // If it's not followed by a space or a tab, it may be something else, like A'
     // for example. Or A+2.
     if (!is_blank(lexer->lookahead)) {

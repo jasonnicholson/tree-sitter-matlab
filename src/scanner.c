@@ -634,6 +634,44 @@ static bool is_dotted_command(TSLexer* lexer)
     return true;
 }
 
+// With the lexer after the `{` or the `.` of `c {2} = 5` or `s .a = 5`: whether MATLAB reads an
+// assignment or an expression there, and no command. That is so when a `=` comes outside of
+// brackets and quotes before anything that makes a command: a `;` or a `...` anywhere, also in
+// quotes, a comment, a `,` or a closing bracket outside of brackets, or a `=` inside of them. Each
+// `'` and `"` starts or ends a quote. The scan ends at the first `;`, so a line takes linear time.
+static bool has_equals_on_line(TSLexer* lexer, int depth)
+{
+    char quote = 0;
+    int dots = 0;
+    while (!lexer->eof(lexer) && lexer->lookahead != '\n' && lexer->lookahead != '\r') {
+        const uint32_t chr = lexer->lookahead;
+        dots = chr == '.' ? dots + 1 : 0;
+        if (dots == 3 || chr == ';') {
+            return false;
+        }
+        if (quote != 0) {
+            if (chr == (uint32_t) quote) {
+                quote = 0;
+            }
+        } else if (chr == '"' || chr == '\'') {
+            quote = (char) chr;
+        } else if (chr == '(' || chr == '[' || chr == '{') {
+            depth++;
+        } else if (chr == ')' || chr == ']' || chr == '}') {
+            if (depth == 0) {
+                return false;
+            }
+            depth--;
+        } else if (chr == '%' || (depth == 0 && chr == ',')) {
+            return false;
+        } else if (chr == '=') {
+            return depth == 0;
+        }
+        advance(lexer);
+    }
+    return false;
+}
+
 static bool scan_command(
     Scanner* scanner,
     TSLexer* lexer,
@@ -771,8 +809,14 @@ skip_command_check:
     // A line continuation before the first argument: skip it and decide on what
     // follows it on the next line. The token still ends after the name, so the
     // continuation is left for the parser.
-    if (lexer->lookahead == '.' && consume_char('.', lexer) && consume_char('.', lexer)
-        && consume_char('.', lexer)) {
+    const bool is_dot = consume_char('.', lexer);
+    // `s .a = 5` is an assignment, `s .a` a command.
+    if (is_dot && is_identifier(lexer->lookahead, true)) {
+        lexer->result_symbol = has_equals_on_line(lexer, 0) ? IDENTIFIER : COMMAND_NAME;
+        scanner->is_inside_command = lexer->result_symbol == COMMAND_NAME;
+        return true;
+    }
+    if (is_dot && consume_char('.', lexer) && consume_char('.', lexer)) {
         bool is_line_comment = false;
         for (;;) {
             consume_comment_line(lexer);
@@ -870,6 +914,16 @@ skip_command_check:
         // If it's the end-of-line, then it's a command.
         // `first` is past mark_end, so an argument is still pending even at EOF.
         if (is_eol(second) || lexer->eof(lexer)) {
+            scanner->is_inside_command = true;
+            return true;
+        }
+
+        // `c {2} = 5` is an assignment, `c {2}` a command.
+        if (first == '{' && !is_dot) {
+            if (has_equals_on_line(lexer, 1)) {
+                lexer->result_symbol = IDENTIFIER;
+                return true;
+            }
             scanner->is_inside_command = true;
             return true;
         }

@@ -637,6 +637,65 @@ block
         (number)))))
 
 ================================================================================
+Command Call: Brace or Dot Index After a Blank
+================================================================================
+
+c {a==1} = 5
+c {1} 'a;b' = 5
+c {2} = 5;
+s .a = 5;
+c {2} == 5;
+c {2} = ...
+    d;
+c {2}
+s .a;
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (command
+    (command_name)
+    (command_argument)
+    (command_argument)
+    (command_argument))
+  (command
+    (command_name)
+    (command_argument)
+    (command_argument)
+    (command_argument)
+    (command_argument))
+  (assignment
+    (function_call
+      (identifier)
+      (arguments
+        (number)))
+    (number))
+  (assignment
+    (field_expression
+      (identifier)
+      (identifier))
+    (number))
+  (comparison_operator
+    (function_call
+      (identifier)
+      (arguments
+        (number)))
+    (number))
+  (assignment
+    (function_call
+      (identifier)
+      (arguments
+        (number)))
+    (line_continuation)
+    (identifier))
+  (command
+    (command_name)
+    (command_argument))
+  (command
+    (command_name)
+    (command_argument)))
+
+================================================================================
 Command Call: Shell Escape Without Arguments
 ================================================================================
 

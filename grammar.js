@@ -436,15 +436,15 @@ module.exports = grammar({
     matrix: ($) =>
       seq(
         '[',
-        repeat(choice(/[,]*;[ ,;]*/, /[\r\n]/)),
-        optional(seq($.row, repeat(seq(choice(/[,]*;[ ,;]*/, /[\r\n]/), optional($.row))))),
+        repeat(choice(/[,]*;[ ,;]*/, /[\r\n\f\v]/)),
+        optional(seq($.row, repeat(seq(choice(/[,]*;[ ,;]*/, /[\r\n\f\v]/), optional($.row))))),
         ']',
       ),
     cell: ($) =>
       seq(
         '{',
-        repeat(choice(/[,]*;[ ,;]*/, /[\r\n]/)),
-        optional(seq($.row, repeat(seq(choice(/[,]*;[ ,;]*/, /[\r\n]/), optional($.row))))),
+        repeat(choice(/[,]*;[ ,;]*/, /[\r\n\f\v]/)),
+        optional(seq($.row, repeat(seq(choice(/[,]*;[ ,;]*/, /[\r\n\f\v]/), optional($.row))))),
         '}',
       ),
 
@@ -474,7 +474,7 @@ module.exports = grammar({
     multioutput_variable: ($) =>
       seq(
         alias($._multioutput_variable_start, '['),
-        repeat("\n"),
+        repeat(choice("\n", /[\r\f\v]/)),
         optionalCommaSep(
           choice(
             $.identifier,
@@ -577,8 +577,13 @@ module.exports = grammar({
     _index_matrix: ($) =>
       seq(
         '[',
-        repeat("\n"),
-        optional(seq(alias($._index_row, $.row), repeat(seq(choice(';', /[\r\n]/), optional(alias($._index_row, $.row)))))),
+        repeat(choice("\n", /[\r\f\v]/)),
+        optional(
+          seq(
+            alias($._index_row, $.row),
+            repeat(seq(choice(';', /[\r\n\f\v]/), optional(alias($._index_row, $.row)))),
+          ),
+        ),
         ']',
       ),
     _index_range_element: ($) =>
@@ -1199,7 +1204,8 @@ module.exports = grammar({
       "while",
     )),
 
-    _end_of_line: ($) => choice(';', '\n', '\r', ','),
+    // MATLAB also ends a line at a form feed and at a vertical tab.
+    _end_of_line: ($) => choice(';', '\n', '\r', /[\f\v]/, ','),
 
     // A block comment still open at the end of the file. The scanner never yields
     // the closing token, so the tree gets a missing `%}` after the comment.

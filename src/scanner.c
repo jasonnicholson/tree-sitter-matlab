@@ -85,20 +85,25 @@ static inline bool consume_char(char chr, TSLexer* lexer)
     return true;
 }
 
+// MATLAB also ends a line at a form feed and at a vertical tab.
+static inline bool is_line_end(const uint32_t chr)
+{
+    return chr == '\n' || chr == '\r' || chr == '\f' || chr == '\v';
+}
+
 static inline bool is_eol(const uint32_t chr)
 {
-    return chr == '\n' || chr == '\r' || chr == ',' || chr == ';';
+    return is_line_end(chr) || chr == ',' || chr == ';';
 }
 
 static inline bool is_shell_arg_terminator(TSLexer* lexer)
 {
-    return lexer->lookahead == ' ' || lexer->lookahead == '\n' || lexer->lookahead == '\r'
-           || lexer->eof(lexer);
+    return lexer->lookahead == ' ' || is_line_end(lexer->lookahead) || lexer->eof(lexer);
 }
 
 static inline bool iswspace_matlab(const uint32_t chr)
 {
-    return iswspace(chr) && chr != '\n' && chr != '\r';
+    return iswspace(chr) && !is_line_end(chr);
 }
 
 static inline bool is_blank(const uint32_t chr)
@@ -148,7 +153,7 @@ static inline int skip_whitespaces(TSLexer* lexer, uint32_t* count)
     int skipped = 0;
     while (!lexer->eof(lexer) && iswspace(lexer->lookahead)) {
         skipped &= 0b011;
-        if (lexer->lookahead == '\n' || lexer->lookahead == '\r') {
+        if (is_line_end(lexer->lookahead)) {
             if ((skipped & 2) == 0) {
                 // The place of a BEFORE_BLOCK_COMMENT. All other tokens mark their own end.
                 lexer->mark_end(lexer);
@@ -168,7 +173,7 @@ static inline int consume_whitespaces(TSLexer* lexer)
     int skipped = 0;
     while (iswspace(lexer->lookahead)) {
         skipped &= 0b011;
-        if (lexer->lookahead == '\n' || lexer->lookahead == '\r') {
+        if (is_line_end(lexer->lookahead)) {
             skipped |= 0b111;
         } else {
             skipped |= 0b001;
@@ -191,6 +196,10 @@ static inline bool consume_whitespaces_once(TSLexer* lexer)
         if (lexer->lookahead == '\n') {
             advance(lexer);
             consume_char('\r', lexer);
+            return true;
+        }
+        if (is_line_end(lexer->lookahead)) {
+            advance(lexer);
             return true;
         }
         advance(lexer);
@@ -243,20 +252,7 @@ void tree_sitter_matlab_external_scanner_deserialize(
 
 static inline void consume_comment_line(TSLexer* lexer)
 {
-    while (lexer->lookahead != '\n' && lexer->lookahead != '\r' && !lexer->eof(lexer)) {
-        advance(lexer);
-    }
-}
-
-// Inside of a block comment, MATLAB also ends a line at a form feed or a vertical tab.
-static inline bool is_block_line_end(const uint32_t chr)
-{
-    return chr == '\n' || chr == '\r' || chr == '\f' || chr == '\v';
-}
-
-static inline void consume_block_line(TSLexer* lexer)
-{
-    while (!is_block_line_end(lexer->lookahead) && !lexer->eof(lexer)) {
+    while (!is_line_end(lexer->lookahead) && !lexer->eof(lexer)) {
         advance(lexer);
     }
 }
@@ -265,8 +261,8 @@ static inline void consume_block_line(TSLexer* lexer)
 static inline bool consume_block_whitespaces(TSLexer* lexer)
 {
     bool ended = false;
-    while (iswspace_matlab(lexer->lookahead) || is_block_line_end(lexer->lookahead)) {
-        ended = ended || is_block_line_end(lexer->lookahead);
+    while (iswspace_matlab(lexer->lookahead) || is_line_end(lexer->lookahead)) {
+        ended = ended || is_line_end(lexer->lookahead);
         advance(lexer);
     }
     return ended;
@@ -300,7 +296,7 @@ static bool is_end_of_continued_command(TSLexer* lexer)
     while (is_blank(lexer->lookahead)) {
         advance(lexer);
     }
-    return !lexer->eof(lexer) && lexer->lookahead != '\n' && lexer->lookahead != '\r';
+    return !lexer->eof(lexer) && !is_line_end(lexer->lookahead);
 }
 
 // A line continuation outside of a matrix takes its line end too.
@@ -326,7 +322,7 @@ static void take_line_end_of_continuation(Scanner* scanner, TSLexer* lexer)
 // Takes the white space up to the end of the line and that line end. Returns whether there was one.
 static inline bool consume_rest_of_block_line(TSLexer* lexer)
 {
-    while (iswspace_matlab(lexer->lookahead) && !is_block_line_end(lexer->lookahead)) {
+    while (iswspace_matlab(lexer->lookahead) && !is_line_end(lexer->lookahead)) {
         advance(lexer);
     }
     if (consume_char('\r', lexer)) {
@@ -338,7 +334,7 @@ static inline bool consume_rest_of_block_line(TSLexer* lexer)
         consume_char('\r', lexer);
         return true;
     }
-    if (is_block_line_end(lexer->lookahead)) {
+    if (is_line_end(lexer->lookahead)) {
         advance(lexer);
         return true;
     }
@@ -403,7 +399,7 @@ static bool skip_block_comment(TSLexer* lexer)
                 }
             }
         }
-        consume_block_line(lexer);
+        consume_comment_line(lexer);
     }
     return level == 0;
 }
@@ -472,7 +468,7 @@ static bool scan_comment(
             // the state that the `%{` starts its line. If an edit takes the line end away, the
             // empty token goes too, the state is another one, and the parser does not use the old
             // comment again. During error recovery, an empty token would only be in the way.
-            const bool alone = lexer->lookahead == '\n' || lexer->lookahead == '\r';
+            const bool alone = is_line_end(lexer->lookahead);
             if (line_start || !alone || is_error) {
                 return false;
             }
@@ -481,11 +477,14 @@ static bool scan_comment(
             return true;
         }
 
-        if (!line_start || (!consume_char('\n', lexer) && !consume_char('\r', lexer))) {
+        if (!line_start || !is_line_end(lexer->lookahead)) {
             consume_comment_line(lexer);
             lexer->result_symbol = COMMENT;
             lexer->mark_end(lexer);
             return true;
+        }
+        if (!consume_char('\r', lexer)) {
+            advance(lexer);
         }
 
         // The token is never empty, even if the file ends right after `%{`.
@@ -521,7 +520,7 @@ static bool scan_comment(
                 }
             }
             // Not a delimiter: the rest of the line is text, even if it ends in one, as in `% %}`.
-            consume_block_line(lexer);
+            consume_comment_line(lexer);
             lexer->mark_end(lexer);
         }
 
@@ -646,7 +645,7 @@ static bool has_equals_on_line(TSLexer* lexer, int depth)
 {
     char quote = 0;
     int dots = 0;
-    while (!lexer->eof(lexer) && lexer->lookahead != '\n' && lexer->lookahead != '\r') {
+    while (!lexer->eof(lexer) && !is_line_end(lexer->lookahead)) {
         const uint32_t chr = lexer->lookahead;
         dots = chr == '.' ? dots + 1 : 0;
         if (dots == 3 || chr == ';') {
@@ -696,8 +695,7 @@ static bool scan_command(
         while (iswspace_matlab(lexer->lookahead)) {
             advance(lexer);
         }
-        scanner->is_inside_command = lexer->lookahead != '\n' && lexer->lookahead != '\r'
-                                     && !lexer->eof(lexer);
+        scanner->is_inside_command = !is_line_end(lexer->lookahead) && !lexer->eof(lexer);
         scanner->is_shell_scape = scanner->is_inside_command;
         return true;
     }
@@ -1055,7 +1053,7 @@ static bool scan_command_argument(Scanner* scanner, TSLexer* lexer)
         while (iswspace_matlab(lexer->lookahead)) {
             advance(lexer);
         }
-        if (lexer->lookahead == '\n' || lexer->lookahead == '\r' || lexer->eof(lexer)) {
+        if (is_line_end(lexer->lookahead) || lexer->eof(lexer)) {
             scanner->is_inside_command = false;
             scanner->is_shell_scape = false;
         }
@@ -1073,7 +1071,7 @@ static bool scan_command_argument(Scanner* scanner, TSLexer* lexer)
 
     while (!lexer->eof(lexer)) {
         // No matter what, found new line
-        const bool cond1 = lexer->lookahead == '\n' || lexer->lookahead == '\r';
+        const bool cond1 = is_line_end(lexer->lookahead);
         // No quotes, no parens, found $._end_of_line or space
         const bool cond2 = !quote && parens == 0
                            && (is_eol(lexer->lookahead) || iswspace_matlab(lexer->lookahead));
@@ -1453,9 +1451,8 @@ static bool scan_entry_delimiter(TSLexer* lexer, int skipped)
                 advance(lexer);
             }
             // A NUL byte starts a comment, as `%` does.
-            return lexer->eof(lexer) || lexer->lookahead == '\n' || lexer->lookahead == '\r'
-                   || lexer->lookahead == ']' || lexer->lookahead == '}' || lexer->lookahead == '%'
-                   || lexer->lookahead == 0;
+            return lexer->eof(lexer) || is_line_end(lexer->lookahead) || lexer->lookahead == ']'
+                   || lexer->lookahead == '}' || lexer->lookahead == '%' || lexer->lookahead == 0;
         }
         return false;
     }
@@ -1709,7 +1706,7 @@ bool tree_sitter_matlab_external_scanner_scan(void* payload, TSLexer* lexer, con
                                         && lexer->lookahead != ';' && lexer->lookahead != ']'
                                         && lexer->lookahead != '}' && lexer->lookahead != ')'
                                         && lexer->lookahead != '=' && lexer->lookahead != '%'
-                                        && lexer->lookahead != '\n' && lexer->lookahead != '\r';
+                                        && !is_line_end(lexer->lookahead);
                 if (valid_symbols[ENTRY_DELIMITER] && !(is_after_tilde && is_operand)
                     && !(is_number_start && skipped == 0)) {
                     return scan_entry_delimiter(lexer, skipped);

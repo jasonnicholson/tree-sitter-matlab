@@ -56,11 +56,9 @@ module.exports = grammar({
 
   conflicts: ($) => [
     [$._expression, $._range_element],
-    [$.field_expression],
     [$.range],
     [$.block],
     [$._index_arguments],
-    [$.function_call, $._function_call_with_keywords],
     [$.block, $._functionless_block],
     [$.function_definition, $._function_definition_with_end],
   ],
@@ -798,6 +796,9 @@ module.exports = grammar({
             optional($._args),
           ),
         ),),
+    // A call that is a field. Its name is a name only: the points belong to the field_expression
+    // around it, and a call of the call is a call of the whole field_expression. So
+    // `{a.b.c(1) {2}}` has two elements.
     _function_call_with_keywords: ($) =>
       choice(
         prec.right(
@@ -809,8 +810,6 @@ module.exports = grammar({
                 alias($.end_keyword, $.identifier),
                 alias($._extended_keywords, $.identifier),
                 $.identifier,
-                $.function_call,
-                $.field_expression,
               ),
             ),
             optional(seq('@', alias($.property_name, $.superclass))),
@@ -824,8 +823,6 @@ module.exports = grammar({
               'name',
               choice(
                 $.identifier,
-                $.function_call,
-                $.field_expression,
               ),
             ),
             seq('@', alias($.property_name, $.superclass)),

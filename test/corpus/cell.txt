@@ -226,3 +226,60 @@ b = [~a -3 +~2];
         (unary_operator
           (not_operator
             (number)))))))
+
+================================================================================
+Cell: Element After a Dotted Call
+================================================================================
+
+r = {a.b.c(1)
+    {2}};
+r = [a.b.c(1) {2}];
+r = {s.f.g{1}
+    (2)};
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (assignment
+    (identifier)
+    (cell
+      (row
+        (field_expression
+          (identifier)
+          (identifier)
+          (function_call
+            (identifier)
+            (arguments
+              (number)))))
+      (row
+        (cell
+          (row
+            (number))))))
+  (assignment
+    (identifier)
+    (matrix
+      (row
+        (field_expression
+          (identifier)
+          (identifier)
+          (function_call
+            (identifier)
+            (arguments
+              (number))))
+        (cell
+          (row
+            (number))))))
+  (assignment
+    (identifier)
+    (cell
+      (row
+        (field_expression
+          (identifier)
+          (identifier)
+          (function_call
+            (identifier)
+            (arguments
+              (number)))))
+      (row
+        (parenthesis
+          (number))))))

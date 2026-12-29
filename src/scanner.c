@@ -313,7 +313,9 @@ static void take_line_end_of_continuation(Scanner* scanner, TSLexer* lexer)
                              && (lexer->lookahead == '%'
                                  || (scanner->is_inside_command && lexer->lookahead == '.'));
     scanner->is_after_continuation = is_new_line && lexer->lookahead == '%';
-    if (scanner->is_inside_command && is_new_line && is_end_of_continued_command(lexer)) {
+    // The end of the file after the `...` ends the command too.
+    if (scanner->is_inside_command && (is_new_line || lexer->eof(lexer))
+        && is_end_of_continued_command(lexer)) {
         scanner->is_inside_command = false;
         scanner->line_continuation = false;
     }
@@ -1129,7 +1131,7 @@ static bool scan_command_argument(Scanner* scanner, TSLexer* lexer)
                         // On the line after `a...`, as the first `...` did.
                         if (scanner->line_continuation) {
                             take_line_end_of_continuation(scanner, lexer);
-                        } else if (consume_whitespaces_once(lexer)) {
+                        } else if (consume_whitespaces_once(lexer) || lexer->eof(lexer)) {
                             while (is_blank(lexer->lookahead)) {
                                 advance(lexer);
                             }

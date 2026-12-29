@@ -114,6 +114,8 @@ class TestLanguage(TestCase):
             (b"x = [1 ...\r%{\nb\n%}\n 2", 19, 19, b"\n]"),
             # The range of a line continuation in a matrix.
             (b"x = [1 ...\n  + a];", 15, 16, b"b"),
+            # A command that ends after a block comment and a `...`.
+            (b"foo a...\n%{\nblk\n%}\n  ...\n\nx = 1;", 26, 26, b"\n"),
         ]
         for source, start, end, text in edits:
             with self.subTest(source=source, start=start, end=end, text=text):

@@ -479,6 +479,60 @@ foo a...
     (command_argument)))
 
 ================================================================================
+Command Call: Comment Line or Blank Line After a Line Continuation
+================================================================================
+
+foo a...
+  , 2
+foo a...
+  % comment
+b
+foo a...
+
+c
+foo a ...
+
+d
+foo a ...
+  % comment
+e
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (command
+    (command_name)
+    (command_argument))
+  (line_continuation)
+  (number)
+  (command
+    (command_name)
+    (command_argument))
+  (line_continuation)
+  (comment)
+  (command
+    (command_name))
+  (command
+    (command_name)
+    (command_argument))
+  (line_continuation)
+  (command
+    (command_name))
+  (command
+    (command_name)
+    (command_argument))
+  (line_continuation)
+  (command
+    (command_name))
+  (command
+    (command_name)
+    (command_argument))
+  (line_continuation)
+  (comment)
+  (command
+    (command_name)))
+
+================================================================================
 Command Call: Shell Escape Without Arguments
 ================================================================================
 

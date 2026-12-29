@@ -278,6 +278,26 @@ static bool is_binary_sign(TSLexer* lexer)
     return is_blank(lexer->lookahead);
 }
 
+// With the lexer at the first character after the indentation of the line after a `...` in a
+// command: whether MATLAB ends the command there. A blank line or a line with only a line comment
+// ends it, and so does a `,` or a `;` there. A block comment or any other text does not.
+static bool is_end_of_continued_command(TSLexer* lexer)
+{
+    if (lexer->eof(lexer) || is_eol(lexer->lookahead)) {
+        return true;
+    }
+    if (!consume_char('%', lexer)) {
+        return false;
+    }
+    if (!consume_char('{', lexer)) {
+        return true;
+    }
+    while (is_blank(lexer->lookahead)) {
+        advance(lexer);
+    }
+    return !lexer->eof(lexer) && lexer->lookahead != '\n' && lexer->lookahead != '\r';
+}
+
 // A line continuation outside of a matrix takes its line end too.
 static void take_line_end_of_continuation(Scanner* scanner, TSLexer* lexer)
 {
@@ -291,6 +311,10 @@ static void take_line_end_of_continuation(Scanner* scanner, TSLexer* lexer)
     scanner->is_line_start = is_new_line
                              && (lexer->lookahead == '%'
                                  || (scanner->is_inside_command && lexer->lookahead == '.'));
+    if (scanner->is_inside_command && is_new_line && is_end_of_continued_command(lexer)) {
+        scanner->is_inside_command = false;
+        scanner->line_continuation = false;
+    }
 }
 
 // NOLINTNEXTLINE(*misc-no-recursion)
@@ -897,6 +921,11 @@ static bool scan_command_argument(Scanner* scanner, TSLexer* lexer)
                         // On the line after `a...`, as the first `...` did.
                         if (scanner->line_continuation) {
                             take_line_end_of_continuation(scanner, lexer);
+                        } else if (consume_whitespaces_once(lexer)) {
+                            while (is_blank(lexer->lookahead)) {
+                                advance(lexer);
+                            }
+                            scanner->is_inside_command = !is_end_of_continued_command(lexer);
                         }
                     }
                     return true;

@@ -143,3 +143,39 @@ class TestLanguage(TestCase):
                     list(nodes(parser.parse(edited, tree).root_node)),
                     list(nodes(parser.parse(edited).root_node)),
                 )
+
+    def test_a_block_ends_at_its_end(self):
+        parser = tree_sitter.Parser(tree_sitter.Language(tree_sitter_matlab.language()))
+        lines = [
+            b"classdef c",
+            b"    methods",
+            b"        function f(obj)",
+            b"        end; % f",
+            b"        function g(obj)",
+            b"            arguments",
+            b"                obj",
+            b"            end; % a",
+            b"        end, % g",
+            b"    end",
+            b"end",
+            b"",
+        ]
+        for newline in (b"\n", b"\r\n"):
+            with self.subTest(newline=newline):
+                root = parser.parse(newline.join(lines)).root_node
+                self.assertFalse(root.has_error)
+                ends = []
+                pending = [root]
+                while pending:
+                    node = pending.pop()
+                    if node.type in ("function_definition", "arguments_statement"):
+                        ends.append((node.type, node.end_point))
+                    pending.extend(reversed(node.children))
+                self.assertEqual(
+                    ends,
+                    [
+                        ("function_definition", (3, 11)),
+                        ("function_definition", (8, 11)),
+                        ("arguments_statement", (7, 15)),
+                    ],
+                )

@@ -63,7 +63,6 @@ module.exports = grammar({
     [$.function_call, $._function_call_with_keywords],
     [$.block, $._functionless_block],
     [$.function_definition, $._function_definition_with_end],
-    [$._function_definition_with_end],
   ],
 
   externals: ($) => [
@@ -986,7 +985,8 @@ module.exports = grammar({
         repeat1($._end_of_line),
         repeat(seq(choice($.property, $.class_property), repeat1($._end_of_line))),
         'end',
-        optional($._end_of_line),
+        // The line end after `end`, but not a `;` or `,`: `end;` ends at `end`.
+        optional(choice('\n', '\r')),
       )),
 
     function_output: ($) =>
@@ -1022,7 +1022,6 @@ module.exports = grammar({
           )
         ),
         choice('end', 'endfunction'),
-        optional(';'),
       )),
 
     _negated_attribute: ($) => seq("~", $.identifier),

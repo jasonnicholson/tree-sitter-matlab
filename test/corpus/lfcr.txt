@@ -1,0 +1,28 @@
+================================================================================
+LF CR: Comments and Multiple Outputs
+================================================================================
+
+[a, b] ...
+    = f(1);
+x = 1; % a
+% b
+y = 2;
+--------------------------------------------------------------------------------
+
+(source_file
+  (assignment
+    (multioutput_variable
+      (identifier)
+      (identifier))
+    (line_continuation)
+    (function_call
+      (identifier)
+      (arguments
+        (number))))
+  (assignment
+    (identifier)
+    (number))
+  (comment)
+  (assignment
+    (identifier)
+    (number)))

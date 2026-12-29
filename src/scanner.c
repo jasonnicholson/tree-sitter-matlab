@@ -183,6 +183,26 @@ static inline int consume_whitespaces(TSLexer* lexer)
     return skipped;
 }
 
+// Takes one line end, if one comes: a \r\n or a \n\r as one (MATLAB R2024b to R2026b take both as
+// one line end), else a \r, a \n, a form feed or a vertical tab.
+// Returns whether it took one.
+static inline bool consume_line_end(TSLexer* lexer)
+{
+    if (consume_char('\r', lexer)) {
+        consume_char('\n', lexer);
+        return true;
+    }
+    if (consume_char('\n', lexer)) {
+        consume_char('\r', lexer);
+        return true;
+    }
+    if (is_line_end(lexer->lookahead)) {
+        advance(lexer);
+        return true;
+    }
+    return false;
+}
+
 // Returns whether it took a line end. MATLAB also ends a line at a lone \r.
 static inline bool consume_whitespaces_once(TSLexer* lexer)
 {
@@ -567,11 +587,7 @@ static bool scan_comment(
 
         if (!line_continuation) {
             lexer->result_symbol = COMMENT;
-            if (consume_char('\r', lexer)) {
-                consume_char('\n', lexer);
-            } else {
-                advance(lexer);
-            }
+            consume_line_end(lexer);
         } else {
             lexer->result_symbol = LINE_CONTINUATION;
             take_line_end_of_continuation(scanner, lexer);
@@ -1409,12 +1425,7 @@ static inline bool scan_multioutput_var_start(TSLexer* lexer)
         // NOLINTNEXTLINE(*misc-redundant-expression)
         if (consume_char('.', lexer) && consume_char('.', lexer) && consume_char('.', lexer)) {
             consume_comment_line(lexer);
-            // The whole line end, also a \r\n.
-            if (consume_char('\r', lexer)) {
-                consume_char('\n', lexer);
-            } else {
-                advance(lexer);
-            }
+            consume_line_end(lexer);
             is_continued_line = true;
         } else if (is_continued_line && lexer->lookahead == '%') {
             if (!skip_block_comment(lexer)) {

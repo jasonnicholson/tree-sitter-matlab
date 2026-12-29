@@ -8,4 +8,5 @@ src/parser.c -diff
 
 test/corpus/crlf.txt -text whitespace=cr-at-eol
 test/corpus/comments.txt -text
+test/corpus/lfcr.txt -text
 test/corpus/eof.txt whitespace=-blank-at-eol

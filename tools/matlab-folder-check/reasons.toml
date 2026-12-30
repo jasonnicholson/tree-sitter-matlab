@@ -54,7 +54,8 @@ text = """
 The file is a pattern from which a tool makes a file. It has a placeholder where MATLAB
 wants a name, such as `{name}`, `$name` or two capital words in a row. MATLAB rejects it
 too, so an error is the right answer. A file that ends in `.tpl.m` and that all reject also
-counts as one, and so do the files in a folder `codegen_templates` or `tuning_templates`, which have names in `<` and `>`."""
+counts as one, and so do the files in a folder `codegen_templates` or `tuning_templates`,
+which have names in `<` and `>`."""
 example = """
 function out = {theName}(in)
 out = in;

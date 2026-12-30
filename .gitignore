@@ -3,3 +3,5 @@
 /examples/*/
 /target
 fuzzer
+/tools/matlab-folder-check/known-*.tsv
+/tools/matlab-folder-check/results/

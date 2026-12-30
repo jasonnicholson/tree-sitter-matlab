@@ -15,8 +15,6 @@ not agree. Each discrepancy that we know has a reason.
 | `show.py` | shows why one file differs, for `--show` |
 | `scan_drive.py`, `check_examples.py` | the same comparison for other codebases, see [SCAN.md](SCAN.md) and [EXAMPLES.md](EXAMPLES.md) |
 | `reasons.toml` | the reasons, and for each parser bug a small example of our own |
-| `known-r2026b-*.tsv` | which file of MATLAB R2026b has which reason, on Linux and on Windows |
-| `results/` | the result files, one for each release and system |
 
 No file here has code from MATLAB. The result file does not have any either: only paths
 relative to the MATLAB folder, line numbers and names of reasons.
@@ -49,8 +47,9 @@ uv run --no-project tools/matlab-folder-check/matlab_folder_check.py "C:\Program
 ```
 
 It takes about 3 minutes on a Linux computer with 20 processor threads, and longer on Windows.
-The result is `tools/matlab-folder-check/results/R2026b-windows.txt`, which then belongs on
-this branch. It does not list the installed products.
+The result is `tools/matlab-folder-check/results/R2026b-windows.txt`. Keep it on your
+computer: it names the files of the MATLAB folder, and so the products that are installed.
+Git ignores the folder `results`.
 
 To see first whether all works, add `--below toolbox/matlab/general` to the command. That
 takes less than a minute, and its result file ends in `-part.txt`, which git ignores.
@@ -70,7 +69,9 @@ Options:
 - `--no-edits` leaves out the test of edits.
 - `--below toolbox/matlab` checks only this part.
 - `--out FILE` writes the result to another place.
-- `--write-known FILE` writes a table such as `known-r2026b-linux.tsv`, to add a new release.
+- `--write-known FILE` writes a table such as `known-r2026b-linux.tsv`: which file has which
+  reason. Put it next to the script to compare a later run with it. It names the files of the
+  MATLAB folder, so it stays on your computer too; git ignores `known-*.tsv`.
 
 The command writes nothing into the MATLAB folder, and checks at the end that no `.m` file
 there has changed. It runs no file of that folder: `mtree` reads text, and `pcode` works on
@@ -79,9 +80,9 @@ removed at the end. If a MATLAB fails, its message appears on the screen only.
 
 ## Read the result
 
-The top says whether the MATLAB is the same version as the one of the table
-`known-r2026b-*.tsv` for this system, R2026b Update 4. With another update, other files can
-differ for that reason alone.
+With a table `known-*.tsv` next to the script, the top says whether the MATLAB is the same
+version as the one of the table. With another update, other files can differ for that
+reason alone. Without a table, every file with a discrepancy is a `new file`.
 
 Then look at `NEW, UNEXPLAINED`. It appears in three places: in the discrepancies, in the
 trees of the parsers, and at the end in the full list with the lines. Then:
@@ -302,9 +303,8 @@ the name after `catch` with a tab after it (`tab-after-caught-name`).
 The run left 15 files without a reason. `--show` found the causes on that computer, and
 each was checked again on Linux with an example of our own. Two of them were gaps in this
 tool and no bug of the parser: `mtree` has no node for the title of a section (`%% Title`) in
-a cell, and `!command` is a statement. The rules changed after the run, so
-`results/R2026b-windows.txt` still has the counts of before. `known-r2026b-windows.tsv` has
-all the reasons.
+a cell, and `!command` is a statement. The rules changed after the run, so its
+result file still had the counts of before.
 
 ## Result for 15 open source projects
 

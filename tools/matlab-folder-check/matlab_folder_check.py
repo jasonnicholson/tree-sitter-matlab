@@ -366,7 +366,7 @@ def known_files():
     found = {}
     versions = []
     tables = {x: x.read_text(encoding="utf-8") for x in sorted(HERE.glob("known-*.tsv"))}
-    # The files and the products are not the same on each system, so the table of this one.
+    # The files are not the same on each system, so the table of this one.
     own = [x for x, text in tables.items() if f"# system: {platform.system()}\n" in text]
     for table in own or tables:
         for line in tables[table].splitlines():
@@ -546,7 +546,9 @@ def main():
     unchanged = listing(root) == before
 
     known, versions = known_files()
-    if version in versions:
+    if not versions:
+        update = "not compared: there is no table of known files"
+    elif version in versions:
         update = "the same as the one of the known files"
     else:
         update = "NOT the one of the known files, which is " + " or ".join(versions)

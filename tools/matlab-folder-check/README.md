@@ -24,8 +24,10 @@ relative to the MATLAB folder, line numbers and names of reasons.
 ## Run it
 
 You need [uv](https://docs.astral.sh/uv/), git, a MATLAB that starts, and a full clone of
-this fork. A C compiler is not needed: `uv` gets one as a Python package. The command needs
-about 5 GB in the folder for temporary files and removes them at the end.
+this fork. A C compiler is not needed: `uv` gets one as a Python package, and neither are
+Node.js and the tree-sitter CLI: the parsers come from commits that have their generated
+files. The command needs about 5 GB in the folder for temporary files and removes them at
+the end.
 
 On Windows, in PowerShell, with your own MATLAB folder:
 
@@ -33,6 +35,15 @@ On Windows, in PowerShell, with your own MATLAB folder:
 git clone --branch matlab-folder-check https://github.com/jasonnicholson/tree-sitter-matlab.git tree-sitter-matlab-check
 cd tree-sitter-matlab-check
 uv run tools/matlab-folder-check/matlab_folder_check.py "C:\Program Files\MATLAB\R2026b"
+```
+
+Without `--commits` it compares 1.3.6 (`057bdcc339`) with `check/read-code-as-matlab-does`,
+the fixes of `fix/read-code-as-matlab-does` (see [The branches](#the-branches)), and the
+second with MATLAB. A clone has that branch as `origin/check/read-code-as-matlab-does`; the
+command finds it there. The same with the commits written out:
+
+```powershell
+uv run tools/matlab-folder-check/matlab_folder_check.py "C:\Program Files\MATLAB\R2026b" --commits 057bdcc339 check/read-code-as-matlab-does
 ```
 
 It takes about 3 minutes on a Linux computer with 20 processor threads, and longer on Windows.
@@ -47,8 +58,13 @@ Options:
 - `--processes 4` starts fewer MATLABs at the same time. The default is half of the
   processor threads, 8 at most. Each needs 1 to 2 GB of memory.
 - `--temp D:\temp` puts the temporary files somewhere else.
-- `--commits 057bdcc339 65fba6d` compares other parsers, the oldest first. The last one is
-  compared with MATLAB.
+- `--commits 057bdcc339 check/read-code-as-matlab-does` compares other parsers, the oldest
+  first: commits, tags or branches. The last one is compared with MATLAB. Each needs a
+  `src/parser.c` that is made from its own `grammar.js`. When `grammar.js` changed after
+  the last change of `src/parser.c`, as on `fix/read-code-as-matlab-does`, the command says
+  so and stops before it starts MATLAB: a build would give the parser of another grammar.
+  With the tree-sitter CLI on the `PATH`, or its path in `TREE_SITTER_CLI`, and Node.js, it
+  generates the parser instead, and the result says `generated here`.
 - `--no-edits` leaves out the test of edits.
 - `--below toolbox/matlab` checks only this part.
 - `--out FILE` writes the result to another place.
@@ -72,7 +88,9 @@ trees of the parsers, and at the end in the full list with the lines. Then:
 - `new file` means that the file is not in the table, but the discrepancy has a cause that
   we know.
 - `Known discrepancies that are gone` can come from another update of MATLAB.
-  `other-class-rule` can also come and go by itself.
+  `other-class-rule` can also come and go by itself. A parser bug that the last parser
+  fixes is counted on one line, `fixed in ...`, and the check of the examples says `FIXED`
+  for it: its example shows the bug with the first parser and not with the last.
 - `farther from MATLAB` and `new error` are steps back between two parsers. They are always
   listed with their files.
 
@@ -101,12 +119,20 @@ A new reason needs an entry in `reasons.toml` with an example of our own, and co
 
 ## The branches
 
-This branch has both fixes, the generated parser and this tool. It is not for upstream. The
-fixes are on branches of their own, each cut from upstream's `main`:
+- `matlab-folder-check`, this branch: the tool. It is not for upstream. Its history also
+  has the parsers of the older results below: 1.3.1, 1.3.5, 1.3.6, the edit fix, the block
+  comment fix and both fixes.
+- `fix/read-code-as-matlab-does`: all fixes, one commit for each, for a pull request to
+  upstream. As upstream wants, it has no generated files, so its `src/parser.c` is the one
+  of 1.3.6 and the tool cannot build from it.
+- `check/read-code-as-matlab-does`: the same and one commit more, with the generated
+  parser. Not for upstream. It is the parser of the tool's default. After a new version of
+  the fixes it is made again in the same way: the new head of the fixes, `tree-sitter
+  generate`, and one commit with `src/parser.c`, `src/grammar.json`, `src/node-types.json`
+  and `src/tree_sitter/`.
 
-- `fix/block-comment-mark-after-percent`: a `%{` or `%}` after other text on its line, inside
-  a block comment, is text.
-- `fix/block-comment-after-an-edit`: an edited tree gets the comments of a fresh parse.
+The two fixes of the older results, `fix/block-comment-mark-after-percent` and
+`fix/block-comment-after-an-edit`, are part of `fix/read-code-as-matlab-does` now.
 
 ## What is compared
 
@@ -118,12 +144,11 @@ fixes are on branches of their own, each cut from upstream's `main`:
    arguments, statements, conditions, blocks from the keyword to the `end`, functions with
    inputs and outputs, methods, properties, events and enumeration members.
    When only the parser rejects a file, that is a discrepancy too.
-3. Did the parser change? The full trees of six parsers are compared, each with the next:
-   1.3.1 (the release before our first fix), 1.3.5, 1.3.6, only the fix for the tree after
-   an edit, only the fix for marks in block comments, and both fixes.
+3. Did the parser change? The full trees of the parsers of `--commits` are compared, each
+   with the next. `reasons.toml` names the changes that are known, as `[[change]]`.
 4. Is the tree after an edit the one of a fresh parse? An editor gives the parser its old
-   tree and the place of an edit. For 1.3.5, 1.3.6 and both fixes, each file gets one
-   deletion and one insertion at a random place. A file with a block comment gets six more
+   tree and the place of an edit. For each parser (but those with `edits = false` in
+   `reasons.toml`), each file gets one deletion and one insertion at a random place. A file with a block comment gets six more
    right before a `%{`. The places are the same in each run.
 
 The comparison does not see:
@@ -141,6 +166,9 @@ The comparison does not see:
 - `.mlx`, `.mlapp` and `.p` files.
 
 ## Result for MATLAB R2026b Update 4 on Linux
+
+This result and the next two are of the six older parsers, with
+`--commits f03d0347ac 04fc94a9e3 057bdcc339 47e2453842 65fba6d 13186fd130`.
 
 64,415 files. With both fixes:
 

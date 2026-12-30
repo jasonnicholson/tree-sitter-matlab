@@ -1,7 +1,14 @@
 # Task 1: compare the parser with MATLAB on other codebases
 
 `scan_drive.py` finds all `.m` files below a folder or on a whole drive, and compares how
-MATLAB and tree-sitter-matlab 1.3.6 read each of them. It needs no agent. The examples for
+MATLAB and tree-sitter-matlab read each of them. It needs no agent.
+
+It compares two parsers, each file with both: 1.3.6 (`057bdcc339`) and
+`check/read-code-as-matlab-does`, which is `fix/read-code-as-matlab-does` with its generated
+parser (see "The branches" in [README.md](README.md)). The second one is compared with
+MATLAB, and the report also says how its trees differ from those of 1.3.6. `--commits` gives
+other parsers, the oldest first; each needs its generated files, as for
+`matlab_folder_check.py`. The examples for
 new bugs are a task of their own, in [EXAMPLES.md](EXAMPLES.md), and can wait: all that they
 need stays in the state folder.
 
@@ -21,6 +28,12 @@ the next run does not repeat. Change the paths:
 uv run C:\scan\tool\tools\matlab-folder-check\scan_drive.py D:\ --matlab "C:\Program Files\MATLAB\R2026b" --state C:\scan\state --temp C:\scan --known D:\sphinx_workspace --limit 2000
 ```
 
+The same with the parsers written out, which is the default:
+
+```powershell
+uv run C:\scan\tool\tools\matlab-folder-check\scan_drive.py D:\ --matlab "C:\Program Files\MATLAB\R2026b" --state C:\scan\state --temp C:\scan --known D:\sphinx_workspace --limit 2000 --commits 057bdcc339 check/read-code-as-matlab-does
+```
+
 Then all of it, with the same command without `--limit 2000`. It prints how many minutes
 are left. Stop it with Ctrl+C whenever you want: the same command goes on from the last
 10,000 files that were saved.
@@ -33,6 +46,8 @@ are left. Stop it with Ctrl+C whenever you want: the same command goes on from t
 - `--processes 4` starts fewer MATLABs. The default is half of the processor threads, 8 at
   most. Each needs 1 to 2 GB of memory. All of it runs with a low priority.
 - `--largest 5` also takes files up to 5 MB. The default is 2 MB.
+- `--commits A B` compares other parsers. A state folder keeps the results of one set of
+  parsers: for others, give a new `--state` folder. The command says so when they differ.
 
 ## What it does with the files
 
@@ -59,5 +74,11 @@ are left. Stop it with Ctrl+C whenever you want: the same command goes on from t
 **Only `report.txt` may leave the computer.** The other files name or quote the scanned code.
 Keep the state folder until the examples are done.
 
+In `report.txt`, `TREES OF 1.3.6 AND read-code-as-matlab-does` lists how the trees of the
+two parsers differ, with the reason from `reasons.toml` or `NEW, UNEXPLAINED`. `new error`
+and `farther from MATLAB` are steps back of the fixes. `local/not-explained.txt` lists their
+files at the end, the smallest first.
+
 After a new version of this tool: with new rules in `explain.py` or `reasons.toml`, start
-with a new state folder, because files that were compared are not compared again.
+with a new state folder, because files that were compared are not compared again. The same
+after a new `check/read-code-as-matlab-does`.

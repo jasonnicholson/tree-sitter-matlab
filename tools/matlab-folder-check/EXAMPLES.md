@@ -30,7 +30,9 @@ from that code.
    - a title that says what is wrong,
    - the example, exactly as in `bug1.m`,
    - what MATLAB does, and the tree that would be right,
-   - the tree of 1.3.6,
+   - the tree of the parser that the scan compared with MATLAB, the last of its
+     `--commits` (by default `check/read-code-as-matlab-does`), and the one of 1.3.6 when it
+     differs,
    - the cause in `grammar.js` or `src/scanner.c`, if you found it,
    - the group, such as `g1ed7f8`, but no number of files.
 
@@ -39,6 +41,11 @@ from that code.
 ```powershell
 uv run C:\scan\tool\tools\matlab-folder-check\check_examples.py C:\scan\examples --temp C:\scan --matlab "C:\Program Files\MATLAB\R2026b" "C:\Program Files\MATLAB\R2024b" "C:\Program Files\MATLAB\R2027a"
 ```
+
+It checks the examples with the parsers of the scan: give the same `--commits` as there, if
+the scan had any. The default is the same as for the scan, 1.3.6 and
+`check/read-code-as-matlab-does`; the last one must show the difference, and each line
+`tree of ... to ...` says how the trees of the two parsers differ.
 
 Each example must be `good`: it shows a new difference with each release, has only words of
 a fixed list, and is short. When a release reads it in another way, say so in the issue.

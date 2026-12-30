@@ -796,6 +796,41 @@ Command Call: Shell Escape With Arguments
     (command_argument)))
 
 ================================================================================
+Command Call: Argument That Starts With a Character Other Than ASCII
+================================================================================
+
+disp °C
+disp «x»
+disp  y
+disp y
+disp y
+x  = 5
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (command
+    (command_name)
+    (command_argument))
+  (command
+    (command_name)
+    (command_argument))
+  (command
+    (command_name)
+    (command_argument))
+  (command
+    (command_name)
+    (command_argument))
+  (command
+    (command_name)
+    (command_argument))
+  (command
+    (command_name)
+    (command_argument)
+    (command_argument)
+    (command_argument)))
+
+================================================================================
 Command Call: Parens Breaking
 ================================================================================
 

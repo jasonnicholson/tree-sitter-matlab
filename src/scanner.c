@@ -927,9 +927,11 @@ skip_command_check:
         return true;
     }
 
-    // If it is a char greater than 0xC0, then assume it's a valid UTF-8
-    // char, and that this is a command.
-    if (lexer->lookahead >= 0xC0) {
+    // Any other character that is not ASCII, and a control character, starts the text of a command
+    // argument for MATLAB: `disp °C`, `disp «x»`. The lookahead is a code point, not a byte of
+    // UTF-8; it is -1 for a byte that is not UTF-8, which starts an argument too. White space and
+    // a NUL never get here.
+    if (lexer->lookahead >= 0x7F || lexer->lookahead < 0x20) {
         scanner->is_inside_command = true;
         return true;
     }

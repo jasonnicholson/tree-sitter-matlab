@@ -25,13 +25,13 @@ First a trial with 2,000 files, taken at random. It also lists and hashes all fi
 the next run does not repeat. Change the paths:
 
 ```powershell
-uv run C:\scan\tool\tools\matlab-folder-check\scan_drive.py D:\ --matlab "C:\Program Files\MATLAB\R2026b" --state C:\scan\state --temp C:\scan --known D:\sphinx_workspace --limit 2000
+uv run --no-project C:\scan\tool\tools\matlab-folder-check\scan_drive.py D:\ --matlab "C:\Program Files\MATLAB\R2026b" --state C:\scan\state --temp C:\scan --known D:\sphinx_workspace --limit 2000
 ```
 
 The same with the parsers written out, which is the default:
 
 ```powershell
-uv run C:\scan\tool\tools\matlab-folder-check\scan_drive.py D:\ --matlab "C:\Program Files\MATLAB\R2026b" --state C:\scan\state --temp C:\scan --known D:\sphinx_workspace --limit 2000 --commits 057bdcc339 check/read-code-as-matlab-does
+uv run --no-project C:\scan\tool\tools\matlab-folder-check\scan_drive.py D:\ --matlab "C:\Program Files\MATLAB\R2026b" --state C:\scan\state --temp C:\scan --known D:\sphinx_workspace --limit 2000 --commits 057bdcc339 check/read-code-as-matlab-does
 ```
 
 Then all of it, with the same command without `--limit 2000`. It prints how many minutes

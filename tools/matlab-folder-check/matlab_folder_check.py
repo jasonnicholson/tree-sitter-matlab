@@ -4,7 +4,7 @@
 # ///
 """Compare tree-sitter-matlab with MATLAB's own parsers on all .m files of a MATLAB folder.
 
-    uv run matlab_folder_check.py <MATLAB folder>
+    uv run --no-project matlab_folder_check.py <MATLAB folder>
 
 It writes one text file with the result and nothing into the MATLAB folder. No file of
 that folder is run. The result holds paths relative to the MATLAB folder, line numbers

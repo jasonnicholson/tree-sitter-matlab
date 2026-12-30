@@ -4,7 +4,7 @@
 # ///
 """Compare tree-sitter-matlab with MATLAB on all .m files below a folder, or of a whole drive.
 
-    uv run scan_drive.py D:\\ --matlab "C:\\Program Files\\MATLAB\\R2026b" --state <folder>
+    uv run --no-project scan_drive.py D:\\ --matlab "C:\\Program Files\\MATLAB\\R2026b" --state <folder>
 
 With --commits it compares several parsers, the oldest first, each with the next, and the
 last one with MATLAB. The default is in reasons.toml: 1.3.6 and read-code-as-matlab-does.

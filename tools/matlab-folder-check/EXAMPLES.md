@@ -39,7 +39,7 @@ from that code.
 ## Check
 
 ```powershell
-uv run C:\scan\tool\tools\matlab-folder-check\check_examples.py C:\scan\examples --temp C:\scan --matlab "C:\Program Files\MATLAB\R2026b" "C:\Program Files\MATLAB\R2024b" "C:\Program Files\MATLAB\R2027a"
+uv run --no-project C:\scan\tool\tools\matlab-folder-check\check_examples.py C:\scan\examples --temp C:\scan --matlab "C:\Program Files\MATLAB\R2026b" "C:\Program Files\MATLAB\R2024b" "C:\Program Files\MATLAB\R2027a"
 ```
 
 It checks the examples with the parsers of the scan: give the same `--commits` as there, if

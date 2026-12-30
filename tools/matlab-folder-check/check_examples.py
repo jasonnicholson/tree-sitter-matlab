@@ -4,7 +4,7 @@
 # ///
 """Check examples that were written for differences found in other codebases.
 
-    uv run check_examples.py <folder with bug1.m, bug2.m, ...> --matlab <MATLAB folder> ...
+    uv run --no-project check_examples.py <folder with bug1.m, bug2.m, ...> --matlab <MATLAB folder> ...
 
 Each must show a difference that has no reason yet, and hold only words from a fixed list.
 The parser is the last one of --commits, as in scan_drive.py. The default is in reasons.toml.

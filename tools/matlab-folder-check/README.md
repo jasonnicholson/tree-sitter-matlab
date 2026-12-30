@@ -26,7 +26,9 @@ relative to the MATLAB folder, line numbers and names of reasons.
 You need [uv](https://docs.astral.sh/uv/), git, a MATLAB that starts, and a full clone of
 this fork. A C compiler is not needed: `uv` gets one as a Python package, and neither are
 Node.js and the tree-sitter CLI: the parsers come from commits that have their generated
-files. The command needs about 5 GB in the folder for temporary files and removes them at
+files. Always give `--no-project`: the clone holds the parser's own Python package, and
+without it `uv` may try to build that package, which needs a C compiler of its own. The
+command needs about 5 GB in the folder for temporary files and removes them at
 the end.
 
 On Windows, in PowerShell, with your own MATLAB folder:
@@ -34,7 +36,7 @@ On Windows, in PowerShell, with your own MATLAB folder:
 ```powershell
 git clone --branch matlab-folder-check https://github.com/jasonnicholson/tree-sitter-matlab.git tree-sitter-matlab-check
 cd tree-sitter-matlab-check
-uv run tools/matlab-folder-check/matlab_folder_check.py "C:\Program Files\MATLAB\R2026b"
+uv run --no-project tools/matlab-folder-check/matlab_folder_check.py "C:\Program Files\MATLAB\R2026b"
 ```
 
 Without `--commits` it compares 1.3.6 (`057bdcc339`) with `check/read-code-as-matlab-does`,
@@ -43,7 +45,7 @@ second with MATLAB. A clone has that branch as `origin/check/read-code-as-matlab
 command finds it there. The same with the commits written out:
 
 ```powershell
-uv run tools/matlab-folder-check/matlab_folder_check.py "C:\Program Files\MATLAB\R2026b" --commits 057bdcc339 check/read-code-as-matlab-does
+uv run --no-project tools/matlab-folder-check/matlab_folder_check.py "C:\Program Files\MATLAB\R2026b" --commits 057bdcc339 check/read-code-as-matlab-does
 ```
 
 It takes about 3 minutes on a Linux computer with 20 processor threads, and longer on Windows.
@@ -97,7 +99,7 @@ trees of the parsers, and at the end in the full list with the lines. Then:
 ## Find the cause of a discrepancy
 
 ```powershell
-uv run tools/matlab-folder-check/matlab_folder_check.py "C:\Program Files\MATLAB\R2026b" --show toolbox/matlab/general/what.m
+uv run --no-project tools/matlab-folder-check/matlab_folder_check.py "C:\Program Files\MATLAB\R2026b" --show toolbox/matlab/general/what.m
 ```
 
 `--show` only writes to the screen, and it shows code of MATLAB there. Do not copy that into a

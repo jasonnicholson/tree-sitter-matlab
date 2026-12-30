@@ -1,3 +1,4 @@
+import locale
 from pathlib import Path
 from unittest import TestCase
 
@@ -31,6 +32,39 @@ class TestLanguage(TestCase):
                 self.assertEqual(root.end_byte, len(source))
         root = parser.parse(b"x = 1;\x00\ny = 2;").root_node
         self.assertEqual([child.type for child in root.named_children], ["assignment", "comment", "assignment"])
+
+    def test_only_ascii_white_space_is_blank(self):
+        # MATLAB takes only ASCII white space as blanks: `disp x<space>y` has one argument when the
+        # space is another one. The result must not depend on the locale, which Python takes from
+        # the environment, nor on the system.
+        parser = tree_sitter.Parser(tree_sitter.Language(tree_sitter_matlab.language()))
+
+        def check(spaces):
+            for space in spaces:
+                with self.subTest(space=space):
+                    root = parser.parse(f"disp x{space}y\n".encode()).root_node
+                    self.assertFalse(root.has_error)
+                    self.assertEqual(
+                        [child.type for child in root.named_children[0].named_children],
+                        ["command_name", "command_argument"],
+                    )
+
+        # A no-break space is white space for the C library of Windows, and U+10020 becomes a
+        # space there when it is cut to 16 bits: test them in any locale.
+        check(("\u00a0", "\U00010020"))
+        saved = locale.setlocale(locale.LC_CTYPE)
+        try:
+            for name in ("C.UTF-8", "C.utf8", "en_US.UTF-8", "en_US.utf8"):
+                try:
+                    locale.setlocale(locale.LC_CTYPE, name)
+                    break
+                except locale.Error:
+                    pass
+            else:
+                self.skipTest("no UTF-8 locale (C.UTF-8 or en_US.UTF-8) to test with")
+            check(("\u00a0", "\u2000", "\u3000", "\U00010020"))
+        finally:
+            locale.setlocale(locale.LC_CTYPE, saved)
 
     def test_crlf_comment_ranges(self):
         parser = tree_sitter.Parser(tree_sitter.Language(tree_sitter_matlab.language()))

@@ -4,7 +4,6 @@
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
-#include <wctype.h>
 
 // Custom punctuation check for WASM compatibility
 // ispunct() is not in tree-sitter's WASM allowed functions list
@@ -104,29 +103,36 @@ static inline bool is_shell_arg_terminator(TSLexer* lexer)
     return lexer->lookahead == ' ' || is_line_end(lexer->lookahead) || lexer->eof(lexer);
 }
 
-static inline bool iswspace_matlab(const uint32_t chr)
-{
-    return iswspace(chr) && !is_line_end(chr);
-}
+// The characters are classified here and never by the C library: its classes depend on the
+// system and the locale, and on Windows a `wint_t` has 16 bits, so U+10020 would be a blank. For
+// MATLAB, white space, letters and digits are ASCII only: a no-break space is not a blank.
 
+// White space that does not end a line.
 static inline bool is_blank(const uint32_t chr)
 {
     return chr == ' ' || chr == '\t';
 }
 
+// White space: a blank or a line end.
+static inline bool is_whitespace(const uint32_t chr)
+{
+    return is_blank(chr) || is_line_end(chr);
+}
+
+static inline bool is_ascii_alpha(const uint32_t chr)
+{
+    return (chr >= 'a' && chr <= 'z') || (chr >= 'A' && chr <= 'Z');
+}
+
+// A digit of a MATLAB number: only 0 to 9.
+static inline bool is_ascii_digit(const uint32_t chr)
+{
+    return chr >= '0' && chr <= '9';
+}
+
 static inline bool is_identifier(const uint32_t chr, const bool start)
 {
-    // isalpha or isdigit is SIGSEGVing os some UTF-8 chars, like U+10C6BD
-    // (0xF48C9ABD), a file with just those bytes shows the problem.
-    if (chr >= 0x80) {
-        return false;
-    }
-
-    const bool alpha = iswalpha(chr);
-    const bool numeric = !start && iswdigit(chr);
-    const bool special = chr == '_';
-
-    return alpha || numeric || special;
+    return is_ascii_alpha(chr) || (!start && is_ascii_digit(chr)) || chr == '_';
 }
 
 static inline void consume_identifier(TSLexer* lexer, char* buffer)
@@ -154,7 +160,7 @@ static inline int skip_whitespaces(TSLexer* lexer, uint32_t* count)
     // 0b010 -> newline skipped
     // 0b100 -> newline was at the end of skipped sequence
     int skipped = 0;
-    while (!lexer->eof(lexer) && iswspace(lexer->lookahead)) {
+    while (!lexer->eof(lexer) && is_whitespace(lexer->lookahead)) {
         skipped &= 0b011;
         if (is_line_end(lexer->lookahead)) {
             if ((skipped & 2) == 0) {
@@ -174,7 +180,7 @@ static inline int skip_whitespaces(TSLexer* lexer, uint32_t* count)
 static inline int consume_whitespaces(TSLexer* lexer)
 {
     int skipped = 0;
-    while (iswspace(lexer->lookahead)) {
+    while (is_whitespace(lexer->lookahead)) {
         skipped &= 0b011;
         if (is_line_end(lexer->lookahead)) {
             skipped |= 0b111;
@@ -209,7 +215,7 @@ static inline bool consume_line_end(TSLexer* lexer)
 // Returns whether it took a line end. MATLAB also ends a line at a lone \r.
 static inline bool consume_whitespaces_once(TSLexer* lexer)
 {
-    while (!lexer->eof(lexer) && iswspace(lexer->lookahead)) {
+    while (!lexer->eof(lexer) && is_whitespace(lexer->lookahead)) {
         if (consume_line_end(lexer)) {
             return true;
         }
@@ -275,7 +281,7 @@ static inline void consume_comment_line(TSLexer* lexer)
 static inline bool consume_block_whitespaces(TSLexer* lexer)
 {
     bool ended = false;
-    while (iswspace_matlab(lexer->lookahead) || is_line_end(lexer->lookahead)) {
+    while (is_whitespace(lexer->lookahead)) {
         ended = ended || is_line_end(lexer->lookahead);
         advance(lexer);
     }
@@ -338,7 +344,7 @@ static void take_line_end_of_continuation(Scanner* scanner, TSLexer* lexer)
 // Takes the white space up to the end of the line and that line end. Returns whether there was one.
 static inline bool consume_rest_of_block_line(TSLexer* lexer)
 {
-    while (iswspace_matlab(lexer->lookahead)) {
+    while (is_blank(lexer->lookahead)) {
         advance(lexer);
     }
     return consume_line_end(lexer);
@@ -405,8 +411,8 @@ static void go_on_with_row(Scanner* scanner, TSLexer* lexer, bool is_after_tilde
         return;
     }
 
-    const bool is_alpha = iswalpha(lexer->lookahead);
-    const bool is_digit = iswdigit(lexer->lookahead);
+    const bool is_alpha = is_ascii_alpha(lexer->lookahead);
+    const bool is_digit = is_ascii_digit(lexer->lookahead);
     const bool is_meta = lexer->lookahead == '?' || lexer->lookahead == '@';
     const bool is_quote = lexer->lookahead == '\'' || lexer->lookahead == '"';
     const bool is_container = lexer->lookahead == '{' || lexer->lookahead == '['
@@ -458,7 +464,7 @@ static bool scan_comment(
     // ended up being handled here. It allows the correct detection of numbers
     // like .5 inside matrices/cells: [0 .5]. Right after a `~`, the number is its operand.
     if (entry_delimiter && !percent && !line_continuation) {
-        if (iswdigit(lexer->lookahead) && !is_after_tilde) {
+        if (is_ascii_digit(lexer->lookahead) && !is_after_tilde) {
             lexer->result_symbol = ENTRY_DELIMITER;
             return true;
         }
@@ -489,7 +495,7 @@ static bool scan_comment(
 
     if (block) {
         // If it has things on the same line, before or after it, it's not a block, just a comment
-        while (!lexer->eof(lexer) && iswspace_matlab(lexer->lookahead)) {
+        while (!lexer->eof(lexer) && is_blank(lexer->lookahead)) {
             advance(lexer);
         }
 
@@ -613,10 +619,10 @@ static bool is_dotted_command(TSLexer* lexer)
         }
         advance(lexer);
     }
-    if (!iswspace_matlab(lexer->lookahead)) {
+    if (!is_blank(lexer->lookahead)) {
         return false;
     }
-    while (iswspace_matlab(lexer->lookahead)) {
+    while (is_blank(lexer->lookahead)) {
         advance(lexer);
     }
     char word[256] = {0};
@@ -681,7 +687,7 @@ static bool scan_command(
     // Special case: shell escape
     if (lexer->lookahead == '!') {
         advance(lexer);
-        while (iswspace_matlab(lexer->lookahead)) {
+        while (is_blank(lexer->lookahead)) {
             advance(lexer);
         }
         while (!is_shell_arg_terminator(lexer)) {
@@ -689,7 +695,7 @@ static bool scan_command(
         }
         lexer->result_symbol = COMMAND_NAME;
         lexer->mark_end(lexer);
-        while (iswspace_matlab(lexer->lookahead)) {
+        while (is_blank(lexer->lookahead)) {
             advance(lexer);
         }
         scanner->is_inside_command = !is_line_end(lexer->lookahead) && !lexer->eof(lexer);
@@ -765,7 +771,7 @@ check_command_for_argument:
     // If this is a keyword-command, check if it has an argument.
     // If it has no arguments, this is a keyword, not a command.
     lexer->result_symbol = COMMAND_NAME;
-    while (!lexer->eof(lexer) && iswspace_matlab(lexer->lookahead)) {
+    while (!lexer->eof(lexer) && is_blank(lexer->lookahead)) {
         advance(lexer);
     }
     if (is_identifier(lexer->lookahead, true)) {
@@ -828,13 +834,13 @@ skip_command_check:
         for (;;) {
             consume_comment_line(lexer);
             consume_whitespaces_once(lexer);
-            while (!lexer->eof(lexer) && iswspace_matlab(lexer->lookahead)) {
+            while (!lexer->eof(lexer) && is_blank(lexer->lookahead)) {
                 advance(lexer);
             }
             // A block comment does not end the statement, a line comment does.
             while (lexer->lookahead == '%' && !is_line_comment) {
                 is_line_comment = !skip_block_comment(lexer);
-                while (!lexer->eof(lexer) && iswspace_matlab(lexer->lookahead)) {
+                while (!lexer->eof(lexer) && is_blank(lexer->lookahead)) {
                     advance(lexer);
                 }
             }
@@ -871,7 +877,7 @@ skip_command_check:
     // only need to make sure this is a command and not something else from
     // this point on.
     lexer->result_symbol = COMMAND_NAME;
-    while (!lexer->eof(lexer) && iswspace_matlab(lexer->lookahead)) {
+    while (!lexer->eof(lexer) && is_blank(lexer->lookahead)) {
         advance(lexer);
     }
 
@@ -952,7 +958,7 @@ skip_command_check:
             return true;
         }
 
-        if (iswspace_matlab(second)) {
+        if (is_blank(second)) {
             // If it is a space, then it depends on what we have, since
             // `disp + ;` is a valid command but `disp + 2;` isn't.
             const char operators[] = {
@@ -981,7 +987,7 @@ skip_command_check:
             // are no further arguments.
             if (is_invalid) {
                 advance(lexer);
-                while (iswspace_matlab(lexer->lookahead)) {
+                while (is_blank(lexer->lookahead)) {
                     advance(lexer);
                 }
                 // `first` is past mark_end, so an argument is still pending even at EOF.
@@ -1047,7 +1053,7 @@ static bool scan_command_argument(Scanner* scanner, TSLexer* lexer)
         }
         lexer->result_symbol = COMMAND_ARGUMENT;
         lexer->mark_end(lexer);
-        while (iswspace_matlab(lexer->lookahead)) {
+        while (is_blank(lexer->lookahead)) {
             advance(lexer);
         }
         if (is_line_end(lexer->lookahead) || lexer->eof(lexer)) {
@@ -1071,14 +1077,14 @@ static bool scan_command_argument(Scanner* scanner, TSLexer* lexer)
         const bool cond1 = is_line_end(lexer->lookahead);
         // No quotes, no parens, found $._end_of_line or space
         const bool cond2 = !quote && parens == 0
-                           && (is_eol(lexer->lookahead) || iswspace_matlab(lexer->lookahead));
+                           && (is_eol(lexer->lookahead) || is_blank(lexer->lookahead));
         // Inside parens, no quotes, found ;
         const bool cond3 = !quote && parens != 0 && lexer->lookahead == ';';
         if (cond1 || cond2 || cond3) {
             lexer->result_symbol = COMMAND_ARGUMENT;
             lexer->mark_end(lexer);
 
-            while (iswspace_matlab(lexer->lookahead)) {
+            while (is_blank(lexer->lookahead)) {
                 advance(lexer);
             }
 
@@ -1337,7 +1343,7 @@ content:
             lexer->result_symbol = STRING_CONTENT;
             lexer->mark_end(lexer);
             advance(lexer);
-            if (lexer->lookahead == scanner->string_delimiter || iswspace_matlab(lexer->lookahead)) {
+            if (lexer->lookahead == scanner->string_delimiter || is_blank(lexer->lookahead)) {
                 goto content;
             }
             return true;
@@ -1410,7 +1416,7 @@ static inline bool scan_multioutput_var_start(TSLexer* lexer)
             if (!skip_block_comment(lexer)) {
                 return false;
             }
-        } else if (iswspace_matlab(lexer->lookahead)) {
+        } else if (is_blank(lexer->lookahead)) {
             advance(lexer);
         } else {
             break;
@@ -1459,7 +1465,7 @@ static bool scan_entry_delimiter(TSLexer* lexer, int skipped)
     if (lexer->lookahead == '.') {
         advance(lexer);
         advance(lexer);
-        return iswdigit(lexer->lookahead);
+        return is_ascii_digit(lexer->lookahead);
     }
 
     if (lexer->lookahead == '{' || lexer->lookahead == '(' || lexer->lookahead == '\'') {
@@ -1526,12 +1532,6 @@ static bool scan_identifier(TSLexer* lexer)
         return true;
     }
     return false;
-}
-
-// A digit of a MATLAB number: only 0 to 9, whatever else the C library takes for a digit.
-static inline bool is_ascii_digit(const uint32_t chr)
-{
-    return chr >= '0' && chr <= '9';
 }
 
 // With the lexer on a digit: the digits and a point right after them, when MATLAB gives that

@@ -988,3 +988,114 @@ a
   (assignment
     (identifier)
     (number)))
+
+================================================================================
+Comment: No-Break Space Is Not a Blank
+================================================================================
+
+x = [0 ...
+%{ 
+%}
+1];
+disp x y
+[a]...
+%{
+%} 
+=1
+%}
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (assignment
+    (identifier)
+    (matrix
+      (row
+        (number))
+      (line_continuation)
+      (comment)
+      (comment)
+      (row
+        (number))))
+  (command
+    (command_name)
+    (command_argument))
+  (matrix
+    (row
+      (identifier)))
+  (line_continuation)
+  (comment))
+
+================================================================================
+Comment: U+10020 Is Not a Blank
+================================================================================
+
+x = [0 ...
+%{𐀠
+%}
+1];
+disp x𐀠y
+[a]...
+%{
+%}𐀠
+=1
+%}
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (assignment
+    (identifier)
+    (matrix
+      (row
+        (number))
+      (line_continuation)
+      (comment)
+      (comment)
+      (row
+        (number))))
+  (command
+    (command_name)
+    (command_argument))
+  (matrix
+    (row
+      (identifier)))
+  (line_continuation)
+  (comment))
+
+================================================================================
+Comment: Ideographic Space Is Not a Blank
+================================================================================
+
+x = [0 ...
+%{　
+%}
+1];
+disp x　y
+[a]...
+%{
+%}　
+=1
+%}
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (assignment
+    (identifier)
+    (matrix
+      (row
+        (number))
+      (line_continuation)
+      (comment)
+      (comment)
+      (row
+        (number))))
+  (command
+    (command_name)
+    (command_argument))
+  (matrix
+    (row
+      (identifier)))
+  (line_continuation)
+  (comment))

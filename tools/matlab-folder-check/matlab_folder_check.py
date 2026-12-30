@@ -63,27 +63,131 @@ def listing(root):
 # ---- Build the parsers -----------------------------------------------------------------
 
 
-def build(commit, work):
-    """Build the parser of a commit with the C compiler of the ziglang package."""
-    folder = work / commit
-    git = ["git", "-C", str(HERE)]
-    top = subprocess.run([*git, "rev-parse", "--show-toplevel"], capture_output=True, check=True)
-    git = ["git", "-C", os.fsdecode(top.stdout).strip()]
-    names = subprocess.run(
-        [*git, "ls-tree", "-r", "--name-only", commit, "src/"], capture_output=True, text=True
-    )
-    if names.returncode or not names.stdout:
-        sys.exit(
-            f"Commit {commit} is not in this clone. Get the full history: git fetch --unshallow"
+def git_command():
+    """Give the start of a git command for the clone that holds this tool."""
+    top = subprocess.run(
+        ["git", "-C", str(HERE), "rev-parse", "--show-toplevel"],
+        capture_output=True, text=True, check=False,
+    )  # fmt: skip
+    if top.returncode:
+        sys.exit("This tool must be in a clone of the fork, made with git clone.")
+    return ["git", "-C", top.stdout.strip()]
+
+
+def git_out(git, *arguments):
+    done = subprocess.run([*git, *arguments], capture_output=True, text=True, check=False)
+    return done.stdout.strip() if done.returncode == 0 else None
+
+
+def resolve(git, commit):
+    """Give the full hash of a commit, a tag or a branch, also of a branch only a remote has."""
+    remotes = (git_out(git, "remote") or "").split()
+    for name in (commit, *(f"{x}/{commit}" for x in remotes)):
+        found = git_out(git, "rev-parse", "--verify", "--quiet", f"{name}^{{commit}}")
+        if found:
+            return found
+    return None
+
+
+def stale_because(git, commit):
+    """Say why src/parser.c of a commit is not made from its grammar.js, or give None.
+
+    Git does not say whether a file is generated. But when grammar.js changed after the last
+    change of src/parser.c, the parser.c belongs to an older grammar.
+    """
+    files = git_out(git, "ls-tree", "-r", "--name-only", commit, "--", "src", "grammar.js") or ""
+    if "src/parser.c" not in files.split("\n"):
+        return "it has no src/parser.c"
+    if "grammar.js" not in files.split("\n"):
+        return None
+    grammar = git_out(git, "log", "-1", "--format=%H", commit, "--", "grammar.js")
+    parser = git_out(git, "log", "-1", "--format=%H", commit, "--", "src/parser.c")
+    if not parser:
+        return "its src/parser.c has no history in this clone"
+    if not grammar:
+        return None
+    later = subprocess.run([*git, "merge-base", "--is-ancestor", grammar, parser], check=False)
+    if later.returncode:
+        return (
+            f"its grammar.js changed in {grammar[:10]}, after the last src/parser.c, which "
+            f"is of {parser[:10]}"
         )
-    for name in names.stdout.split():
-        if name.endswith((".c", ".h")):
-            # The bytes as git has them, also where git changes line ends in a checkout.
-            blob = subprocess.run(
-                [*git, "show", f"{commit}:{name}"], capture_output=True, check=True
+    return None
+
+
+def cli():
+    """Give the tree-sitter command, when there is one."""
+    return os.environ.get("TREE_SITTER_CLI") or shutil.which("tree-sitter")
+
+
+def prepare(commits):
+    """Check all commits before the work starts. Give (commit, hash, generate) for each.
+
+    A commit whose src/parser.c does not belong to its grammar.js would give another parser
+    than its own, without any error. So such a commit needs the tree-sitter CLI, or it stops
+    the run.
+    """
+    git = git_command()
+    if git_out(git, "rev-parse", "--is-shallow-repository") == "true":
+        sys.exit("This clone is shallow. Get the full history first: git fetch --unshallow")
+    found = []
+    for commit in commits:
+        full = resolve(git, commit)
+        if not full:
+            sys.exit(
+                f"{commit} is not in this clone. Get all branches with: git fetch --all\n"
+                "Then give the commit, or a branch such as check/read-code-as-matlab-does."
             )
-            (folder / name).parent.mkdir(parents=True, exist_ok=True)
-            (folder / name).write_bytes(blob.stdout)
+        why = stale_because(git, full)
+        if why and not cli():
+            sys.exit(
+                f"The parser of {commit} cannot be built from the commit: {why}. A build from "
+                "it would give another parser than the one of this commit.\n"
+                "Give a commit with the generated files instead, such as "
+                "check/read-code-as-matlab-does for fix/read-code-as-matlab-does. Or put the "
+                "tree-sitter CLI on the PATH, or into TREE_SITTER_CLI. It needs Node.js."
+            )
+        if why:
+            print(f"{commit}: {why}. Generating its parser with {cli()}", flush=True)
+        found.append((commit, full, bool(why)))
+    return found
+
+
+def labels_of(config, prepared):
+    """Give the name of each parser: from reasons.toml when it is there, else as given."""
+    git = git_command()
+    names = {}
+    for parser in config["parser"]:
+        full = resolve(git, parser["commit"])
+        if full:
+            names.setdefault(full, parser["name"])
+    return [names.get(full, given) for given, full, _ in prepared]
+
+
+def build(prepared, work):
+    """Build the parser of a commit with the C compiler of the ziglang package."""
+    commit, full, generate = prepared
+    folder = work / full[:12]
+    git = git_command()
+    names = git_out(git, "ls-tree", "-r", "--name-only", full, "--", "src", "grammar.js")
+    wanted = [x for x in names.split("\n") if x.endswith((".c", ".h"))]
+    if generate:
+        wanted += [x for x in ("grammar.js", "tree-sitter.json") if x in names.split("\n")]
+    for name in wanted:
+        # The bytes as git has them, also where git changes line ends in a checkout.
+        blob = subprocess.run([*git, "show", f"{full}:{name}"], capture_output=True, check=True)
+        (folder / name).parent.mkdir(parents=True, exist_ok=True)
+        (folder / name).write_bytes(blob.stdout)
+    if generate:
+        done = subprocess.run(
+            [cli(), "generate"], cwd=folder, capture_output=True, text=True, errors="replace",
+            check=False,
+        )  # fmt: skip
+        if done.returncode:
+            sys.exit(
+                f"The tree-sitter CLI could not generate the parser of {commit}:\n"
+                f"{done.stdout}{done.stderr}"
+            )
     library = folder / ("parser.dll" if os.name == "nt" else "parser.so")
     command = [
         sys.executable, "-m", "ziglang", "cc", "-shared", "-O2", "-fPIC", "-std=c11",
@@ -100,6 +204,12 @@ def build(commit, work):
     if done.returncode:
         sys.exit(f"The parser of {commit} does not compile:\n{done.stderr}")
     return str(library)
+
+
+def default_commits(config):
+    """Give the parsers that a run compares when --commits is not given."""
+    marked = [x["commit"] for x in config["parser"] if x.get("default")]
+    return marked or [x["commit"] for x in config["parser"]]
 
 
 # ---- MATLAB ----------------------------------------------------------------------------
@@ -170,6 +280,23 @@ def run_matlab(matlab, job, count, processes):
 # ---- Compare ---------------------------------------------------------------------------
 
 
+def places_of(source, matlab, verdict, tree, parser):
+    """Give (reason, line) for each place where the tree of a parser and MATLAB differ."""
+    root = tree.root_node
+    if matlab is not None and not root.has_error:
+        return [
+            (cause, source.count(b"\n", 0, at) + 1)
+            for cause, at in explain.explain(source, matlab, facts.of_tree(source, root))
+        ]
+    if matlab is not None:
+        cause, at = explain.only_parser_rejects(source, root, parser)
+        return [(cause, source.count(b"\n", 0, at) + 1)]
+    if root.has_error:
+        line = int((verdict.split(" ") + ["0"])[1])
+        return [(explain.rejected(source, line), line)]
+    return []
+
+
 def compare_part(task):
     """Compare all files of one part."""
     job, first, libraries, edited, names = task
@@ -178,18 +305,11 @@ def compare_part(task):
     for number, source, matlab, verdict, _ in trees.read_part(job, first):
         parsed = [parser.parse(source) for parser in parsers]
         root = parsed[-1].root_node
-        places = []
-        if matlab is not None and not root.has_error:
-            places = [
-                (cause, source.count(b"\n", 0, at) + 1)
-                for cause, at in explain.explain(source, matlab, facts.of_tree(source, root))
-            ]
-        elif matlab is not None:
-            cause, at = explain.only_parser_rejects(source, root, parsers[-1])
-            places = [(cause, source.count(b"\n", 0, at) + 1)]
-        elif root.has_error:
-            line = int((verdict.split(" ") + ["0"])[1])
-            places = [(explain.rejected(source, line), line)]
+        places = places_of(source, matlab, verdict, parsed[-1], parsers[-1])
+        # For an example, also what the first parser gives: is its bug fixed in the last one?
+        before = set()
+        if number > len(names) and len(parsers) > 1:
+            before = {x[0] for x in places_of(source, matlab, verdict, parsed[0], parsers[0])}
         marks = [hashlib.md5(repr(trees.nodes_of(tree)).encode()).digest() for tree in parsed]
         changes = [
             (n, *trees.change(source, parsed[n : n + 2], matlab))
@@ -213,6 +333,7 @@ def compare_part(task):
                 b"\r\n" in source,
                 collections.Counter(x[0] for x in done),
                 stale,
+                before,
             )
         )
     return found
@@ -261,7 +382,7 @@ def edit_report(files, names, parsers):
     """Say how often the tree after an edit is not the one of a fresh parse."""
     tried = collections.Counter()
     stale = collections.defaultdict(list)
-    for number, *_, done, found in files:
+    for number, *_, done, found, _ in files:
         tried += done
         for parser, kind, what in found:
             stale[parser, kind, what].append(names[number])
@@ -306,7 +427,7 @@ def show_one(task):
         server.close()
 
 
-def show_files(arguments, config, commits, labels, folder, matlab):
+def show_files(arguments, config, prepared, labels, folder, matlab):
     """Do the work of --show."""
     wanted = []
     for path in arguments.show:
@@ -323,13 +444,13 @@ def show_files(arguments, config, commits, labels, folder, matlab):
     names = sorted(listing(root))
     work = pathlib.Path(tempfile.mkdtemp(prefix="folder-check-", dir=arguments.temp))
     try:
-        print(f"Building {len(commits)} parsers", flush=True)
+        print(f"Building {len(prepared)} parsers", flush=True)
         with concurrent.futures.ThreadPoolExecutor(4) as pool:
-            libraries = list(pool.map(lambda commit: build(commit, work), commits))
+            libraries = list(pool.map(lambda commit: build(commit, work), prepared))
         job = work / "job"
         job.mkdir()
         task = (
-            root, names, wanted, libraries, [labels.get(x, x) for x in commits], str(matlab),
+            root, names, wanted, libraries, labels, str(matlab),
             job, config, arguments.all, arguments.seconds,
         )  # fmt: skip
         with multiprocessing.get_context("spawn").Pool(1) as pool:
@@ -363,11 +484,12 @@ def main():
     arguments = options.parse_args()
 
     config = tomllib.loads((HERE / "reasons.toml").read_text(encoding="utf-8"))
-    commits = arguments.commits or [x["commit"] for x in config["parser"]]
-    labels = {x["commit"]: x["name"] for x in config["parser"]}
+    prepared = prepare(arguments.commits or default_commits(config))
+    labels = labels_of(config, prepared)
     reasons = {x["id"]: x for x in config["reason"]}
-    skip = {x["commit"] for x in config["parser"] if not x.get("edits", True)}
-    edited = [n for n, x in enumerate(commits) if x not in skip and not arguments.no_edits]
+    git = git_command()
+    skip = {resolve(git, x["commit"]) for x in config["parser"] if not x.get("edits", True)}
+    edited = [n for n, x in enumerate(prepared) if x[1] not in skip and not arguments.no_edits]
     folder = arguments.folder.resolve()
     matlab = folder / "bin" / ("matlab.exe" if os.name == "nt" else "matlab")
     if not matlab.exists():
@@ -384,7 +506,7 @@ def main():
 
     if arguments.show:
         sys.stdout.reconfigure(errors="replace")
-        return show_files(arguments, config, commits, labels, folder, matlab)
+        return show_files(arguments, config, prepared, labels, folder, matlab)
 
     out.parent.mkdir(parents=True, exist_ok=True)
     # A name can have a character that the console cannot show.
@@ -399,9 +521,9 @@ def main():
     examples = [(x["id"], x["example"].encode()) for x in config["reason"] if "example" in x]
     work = pathlib.Path(tempfile.mkdtemp(prefix="folder-check-", dir=arguments.temp))
     try:
-        print(f"Building {len(commits)} parsers", flush=True)
+        print(f"Building {len(prepared)} parsers", flush=True)
         with concurrent.futures.ThreadPoolExecutor(4) as pool:
-            libraries = list(pool.map(lambda commit: build(commit, work), commits))
+            libraries = list(pool.map(lambda commit: build(commit, work), prepared))
         job = work / "job"
         job.mkdir()
         unreadable = write_job(root, names, examples, job)
@@ -434,7 +556,11 @@ def main():
         f"MATLAB: {version}",
         f"This version is {update}.",
         f"System: {system}, Python {platform.python_version()}",
-        "Parsers: " + ", ".join(f"{labels.get(x, 'commit')} ({x})" for x in commits),
+        "Parsers: "
+        + ", ".join(
+            f"{label} ({full[:10]}{', generated here' if made else ''})"
+            for label, (_, full, made) in zip(labels, prepared)
+        ),
         f"Part: {arguments.below or 'the whole folder'}",
         f"Reasons in reasons.toml: {len(reasons)}, files with a known reason: {len(known)}",
         f"Time: {time.time() - begin:.0f} s",
@@ -447,7 +573,7 @@ def main():
     # pcode also checks rules beyond the syntax. Its identifier says which.
     beyond = [(x["verdict"], x["id"]) for x in config["reason"] if "verdict" in x]
     rows = []  # path, reason, state, lines
-    for number, matlab_no, parser_no, verdict, places, _, _, _, _ in files:
+    for number, matlab_no, parser_no, verdict, places, *_ in files:
         name = names[number]
         have = known.get(name, set())
         syntax_no = verdict != "ok" and verdict != "not checked"
@@ -503,6 +629,15 @@ def main():
         text.append(
             f"  {places:6} {len(paths):6} {len(seen):6}  {reason or 'NEW, UNEXPLAINED'}  ({title})"
         )
+    # A bug whose example the first parser shows and the last one reads as MATLAB is fixed.
+    fixed = set()
+    for (name, _), record in zip(examples, records[len(names) :], strict=True):
+        _, matlab_no, parser_no, verdict, places, *_, before_places = record
+        if (
+            reasons[name]["kind"] == "parser bug" and name in before_places
+            and verdict == "ok" and not matlab_no and not parser_no and not places
+        ):  # fmt: skip
+            fixed.add(name)
     gone = []
     checked = set(names)
     of_path = collections.defaultdict(set)
@@ -515,35 +650,40 @@ def main():
     absent = sum(1 for path in known if path not in before)
     text.append(f"  Files with a known reason that this folder does not have: {absent}")
     text.append(f"  Known discrepancies that are gone: {len(gone)}")
-    text += [f"    {reason}\t{path}" for path, reason in gone]
+    of_fixed = collections.Counter(reason for _, reason in gone if reason in fixed)
+    text += [
+        f"    {count:6}  {reason}  (fixed in {labels[-1]})"
+        for reason, count in sorted(of_fixed.items())
+    ]
+    text += [f"    {reason}\t{path}" for path, reason in gone if reason not in fixed]
 
     text += ["", "TREES OF THE PARSERS, EACH WITH THE NEXT  (files, change, changed nodes, reason)"]
     explained = {
         (x["from"], x["to"], x["change"], x.get("nodes", "")): x["id"] for x in config["change"]
     }
     groups = collections.defaultdict(list)
-    for number, _, _, _, _, changes, _, _, _ in files:
+    for number, _, _, _, _, changes, *_ in files:
         for step, what, kinds in changes:
             groups[step, what, kinds].append(names[number])
-    for step in range(len(commits) - 1):
-        one, two = (labels.get(x, x) for x in commits[step : step + 2])
+    for step in range(len(prepared) - 1):
+        one, two = labels[step : step + 2]
         total = sum(len(v) for k, v in groups.items() if k[0] == step)
         text.append(f"  {one} to {two}: {total} of {len(names)} trees differ")
         for (at, what, kinds), paths in sorted(groups.items(), key=lambda x: -len(x[1])):
             if at != step:
                 continue
-            reason = explained.get((one, two, what, kinds))
+            reason = explained.get((one, two, what, kinds)) or explained.get((one, two, what, "*"))
             text.append(f"    {len(paths):6}  {what}  [{kinds}]  {reason or 'NEW, UNEXPLAINED'}")
             if not reason or what in ("new error", "farther from MATLAB"):
                 text += [f"            {path}" for path in paths[:200]]
 
     if edited:
-        text += edit_report(files, names, [(n, labels.get(commits[n], commits[n])) for n in edited])
+        text += edit_report(files, names, [(n, labels[n]) for n in edited])
 
     text += ["", "CHECK OF THE EXAMPLES  (each must show its own reason and no other)"]
     good = 0
     for (name, _), record in zip(examples, records[len(names) :], strict=True):
-        _, matlab_no, parser_no, verdict, places, _, _, _, _ = record
+        _, matlab_no, parser_no, verdict, places, *_ = record
         seen = {x[0] for x in places}
         if reasons[name]["about"] == "rejected":
             fine = matlab_no and parser_no and verdict != "ok"
@@ -553,11 +693,16 @@ def main():
             error = reasons[name]["about"] == "error"
             fine = verdict == "ok" and parser_no == error and seen == {name}
         good += fine
-        if not fine:
+        if not fine and name in fixed:
+            text.append(f"  FIXED in {labels[-1]}: {name} (seen with {labels[0]})")
+        elif not fine:
             text.append(
                 f"  NOT AS EXPECTED: {name}, pcode {verdict}, found {sorted(map(str, seen))}"
             )
-    text.append(f"  {good} of {len(examples)} as expected")
+    text.append(
+        f"  {good} of {len(examples)} as expected, {len(fixed)} fixed in {labels[-1]}, "
+        f"{len(examples) - good - len(fixed)} not as expected"
+    )
 
     text += ["", "ALL DISCREPANCIES  (reason, state, lines or verdict of pcode, path)"]
     short = {x for x in reasons if reasons[x].get("one_line")}

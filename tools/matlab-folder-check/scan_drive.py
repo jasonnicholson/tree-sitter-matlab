@@ -6,6 +6,9 @@
 
     uv run scan_drive.py D:\\ --matlab "C:\\Program Files\\MATLAB\\R2026b" --state <folder>
 
+With --commits it compares several parsers, the oldest first, each with the next, and the
+last one with MATLAB. The default is in reasons.toml: 1.3.6 and read-code-as-matlab-does.
+
 It is for other codebases. All that names or places a file stays in the state folder. Only
 report.txt in it is made to be shown to others: it has rounded numbers and names of reasons.
 It runs no file, follows no link and parses each distinct content once. Start it again with
@@ -37,13 +40,14 @@ import show  # noqa: E402
 import matlab_folder_check as check  # noqa: E402
 import trees  # noqa: E402
 
-PARSER = "057bdcc339"  # 1.3.6
 NEVER = {"$recycle.bin", "system volume information", ".git"}
 TABLES = """
 create table if not exists paths(path text primary key, size, time, hash, codebase, run);
 create table if not exists known(path text primary key, size, time, hash);
 create table if not exists done(hash text primary key, state, verdict);
 create table if not exists places(hash, reason, sign, line);
+create table if not exists changes(hash, step, what, nodes);
+create table if not exists meta(key text primary key, value);
 create index if not exists of_hash on paths(hash);
 """
 # All words of the facts that may appear in the report. A name from the code is never one.
@@ -213,9 +217,9 @@ def above_of(root, at):
     return "error in " + (kinds[-1] if kinds else "the file")
 
 
-def look_at(source, matlab, verdict, parser, beyond):
+def look_at(source, matlab, verdict, parser, beyond, tree=None):
     """Give the state of a file, and (reason, sign, line) for each difference."""
-    root = parser.parse(source).root_node
+    root = (tree or parser.parse(source)).root_node
     refused = verdict != "ok" and not any(verdict.startswith(x) for x in beyond)
     if matlab is None or (root.has_error and refused):
         return "MATLAB rejects it", []
@@ -236,16 +240,24 @@ def look_at(source, matlab, verdict, parser, beyond):
 
 
 def compare_part(task):
-    job, first, library, beyond = task
-    parser = trees.parser_of(library)
+    job, first, libraries, beyond = task
+    parsers = [trees.parser_of(library) for library in libraries]
     result = []
     for number, source, matlab, verdict, _ in trees.read_part(job, first):
+        changes = []
         try:
-            state, found = look_at(source, matlab, verdict, parser, beyond)
+            parsed = [parser.parse(source) for parser in parsers]
+            state, found = look_at(source, matlab, verdict, parsers[-1], beyond, parsed[-1])
+            marks = [hashlib.md5(repr(trees.nodes_of(x)).encode()).digest() for x in parsed]
+            changes = [
+                (n, *trees.change(source, parsed[n : n + 2], matlab))
+                for n in range(len(parsed) - 1)
+                if marks[n] != marks[n + 1]
+            ]
         except Exception as error:  # One odd file must not stop the scan.
             state, found = "not compared", [(None, "failed: " + type(error).__name__, 0)]
         lines = [(x, y, source.count(b"\n", 0, at) + 1) for x, y, at in found]
-        result.append((number - 1, state, verdict, lines))
+        result.append((number - 1, state, verdict, lines, changes))
     return result
 
 
@@ -263,7 +275,7 @@ def probe(matlab, temp):
         check.remove(work)
 
 
-def scan(paths, library, beyond, matlab, processes, pool, temp):
+def scan(paths, libraries, beyond, matlab, processes, pool, temp):
     """Compare a batch. When MATLAB fails on it, halve it until the file is found."""
     work = pathlib.Path(tempfile.mkdtemp(prefix="scan-", dir=temp))
     try:
@@ -283,19 +295,19 @@ def scan(paths, library, beyond, matlab, processes, pool, temp):
         names = "\n".join(os.path.basename(x) for x in paths)
         (job / "names.txt").write_text(names, encoding="utf-8", errors="replace", newline="\n")
         parts = check.run_matlab(matlab, job, len(paths), processes)
-        tasks = [(job, first, library, beyond) for first in parts]
+        tasks = [(job, first, libraries, beyond) for first in parts]
         return [x for part in pool.imap_unordered(compare_part, tasks) for x in part]
     except Exception:
         # Is it a file, or does MATLAB not work at all, for example without a licence?
         if not probe(matlab, temp):
             sys.exit("MATLAB does not work any more. Start the scan again later to go on.")
         if len(paths) == 1:
-            return [(0, "not compared", "", [(None, "failed: the whole file", 0)])]
+            return [(0, "not compared", "", [(None, "failed: the whole file", 0)], [])]
         print(f"A failure. Trying {len(paths)} files in two halves.", flush=True)
     finally:
         check.remove(work)
     half = len(paths) // 2
-    rest = (library, beyond, matlab, processes, pool, temp)
+    rest = (libraries, beyond, matlab, processes, pool, temp)
     second = scan(paths[half:], *rest)
     return scan(paths[:half], *rest) + [(x[0] + half, *x[1:]) for x in second]
 
@@ -311,7 +323,7 @@ def rounded(number):
     return f"{(number + step // 2) // step * step:,}"
 
 
-def write_reports(database, state, run, release, shown=20):
+def write_reports(database, state, run, release, labels, explained, shown=20):
     """Write the report for others, and the lists that stay on this computer."""
     one = lambda text, *values: database.execute(text, values).fetchone()[0]  # noqa: E731
     seen = "(select distinct hash, codebase from paths where run = ?)"
@@ -332,10 +344,21 @@ def write_reports(database, state, run, release, shown=20):
     total = one("select count(*) from paths where run = ?", run)
     known = [x for x in rows if x[0]]
     new = [x for x in rows if not x[0]]
+    steps = database.execute(
+        "select step, what, nodes, count(distinct c.hash), count(distinct nullif(s.codebase, '')) "
+        f"from changes c join {seen} s using(hash) group by 1, 2, 3 order by 1, 4 desc, 2, 3",
+        [run],
+    ).fetchall()
+
+    def why(step, what, nodes):
+        one, two = labels[step : step + 2]
+        found = explained.get((one, two, what, nodes)) or explained.get((one, two, what, "*"))
+        return found or "NEW, UNEXPLAINED"
 
     def text(number):
         lines = [
-            "Comparison of tree-sitter-matlab 1.3.6 with MATLAB's own parsers",
+            f"Comparison of tree-sitter-matlab {labels[-1]} with MATLAB's own parsers",
+            "Parsers: " + ", ".join(labels),
             "",
             f"MATLAB: {release}",
             f"Codebases: {number(bases)}",
@@ -352,6 +375,19 @@ def write_reports(database, state, run, release, shown=20):
                 for x in new
             ),
         ]
+        for step in range(len(labels) - 1):
+            lines += [
+                "",
+                (
+                    f"TREES OF {labels[step]} AND {labels[step + 1]}  (files, codebases, "
+                    "change, changed nodes, reason)"
+                ),
+                *(
+                    f"  {number(x[3])}  {number(x[4])}  {x[1]}  [{x[2]}]  {why(*x[:3])}"
+                    for x in steps
+                    if x[0] == step
+                ),
+            ]
         return "\n".join(lines) + "\n"
 
     (state / "report.txt").write_text(text(rounded), encoding="utf-8", newline="\n")
@@ -369,6 +405,20 @@ def write_reports(database, state, run, release, shown=20):
                 [sign, run, shown],
             )
         ]
+    lists += ["", "# Trees of two parsers: the changes without a reason, and steps back."]
+    for step, what, nodes, files, _ in steps:
+        back = what in ("new error", "farther from MATLAB")
+        if why(step, what, nodes) != "NEW, UNEXPLAINED" and not back:
+            continue
+        lists += ["", f"## {labels[step]} to {labels[step + 1]}, {files} files: {what} [{nodes}]"]
+        lists += [
+            f"{size}\t{path}"
+            for size, path in database.execute(
+                "select min(size), min(path) from changes join paths using(hash) where step = ? "
+                "and what = ? and nodes = ? and run = ? group by hash order by 1 limit ?",
+                [step, what, nodes, run, shown],
+            )
+        ]
     (local / "not-explained.txt").write_text(
         "\n".join(lists) + "\n", encoding="utf-8", errors="replace", newline="\n"
     )
@@ -376,11 +426,11 @@ def write_reports(database, state, run, release, shown=20):
 
 def shrink_some(task):
     """Write for each group the smallest code that still shows the difference."""
-    groups, library, matlab, job, config, out, seconds = task
+    groups, library, label, matlab, job, config, out, seconds = task
     job.mkdir()
     server = show.Matlab(matlab, HERE, job)
     try:
-        look = show.Look(server, [trees.parser_of(library)], ["1.3.6"], config["reason"], set())
+        look = show.Look(server, [trees.parser_of(library)], [label], config["reason"], set())
         for sign, paths in groups:
             text = [f"{group_of(sign)}: {sign}"]
             for path in paths:
@@ -398,7 +448,7 @@ def shrink_some(task):
         server.close()
 
 
-def shrink(database, state, run, library, config, matlab, arguments, processes, work):
+def shrink(database, state, run, library, label, config, matlab, arguments, processes, work):
     """Shrink two files of each group that has no text yet, the largest group first."""
     out = state / "local" / "shrunk"
     out.mkdir(exist_ok=True)
@@ -419,8 +469,9 @@ def shrink(database, state, run, library, config, matlab, arguments, processes, 
         return
     print(f"Shrinking the code of {len(groups)} groups", flush=True)
     count = min(4, processes, len(groups))
+    seconds = arguments.seconds
     tasks = [
-        (groups[n::count], library, matlab, work / f"shrink{n}", config, out, arguments.seconds)
+        (groups[n::count], library, label, matlab, work / f"shrink{n}", config, out, seconds)
         for n in range(count)
     ]
     with multiprocessing.get_context("spawn").Pool(count) as pool:
@@ -464,6 +515,11 @@ def main():
     options.add_argument("--no-shrink", action="store_true", help="do not shrink the code found")
     options.add_argument("--seconds", type=int, default=60, help="the longest time to shrink one")
     options.add_argument("--report", action="store_true", help="only write the reports again")
+    options.add_argument(
+        "--commits", nargs="+",
+        help="parsers to compare, the oldest first. The last one is compared with MATLAB. "
+        "The default is in reasons.toml",
+    )  # fmt: skip
     arguments = options.parse_args()
     sys.stdout.reconfigure(errors="replace")
 
@@ -476,9 +532,27 @@ def main():
     database = sqlite3.connect(state / "scan.sqlite")
     database.executescript(TABLES)
     release = check.release_of(folder)[1]
+    config = tomllib.loads((HERE / "reasons.toml").read_text(encoding="utf-8"))
+    explained = {
+        (x["from"], x["to"], x["change"], x.get("nodes", "")): x["id"] for x in config["change"]
+    }
+    prepared = check.prepare(arguments.commits or check.default_commits(config))
+    labels = check.labels_of(config, prepared)
+    # The results of the parsers stay in the state folder. Other parsers need another one.
+    parsers = " ".join(x[1] for x in prepared)
+    had = database.execute("select value from meta where key = 'parsers'").fetchone()
+    if had is None and database.execute("select count(*) from done").fetchone()[0]:
+        had = (check.resolve(check.git_command(), "057bdcc339"),)  # A state of the old tool.
+    if had is not None and had[0] != parsers:
+        sys.exit(
+            "This state folder holds the results of other parsers. Give a new --state folder, "
+            "or the --commits of that run."
+        )
+    database.execute("insert or replace into meta values ('parsers', ?)", [parsers])
+    database.commit()
     if arguments.report:
         run = database.execute("select max(run) from paths").fetchone()[0]
-        return write_reports(database, state, run, release)
+        return write_reports(database, state, run, release, labels, explained)
 
     for path in (*arguments.known, *arguments.skip):
         if not os.path.isdir(check.long_path(path)):
@@ -540,7 +614,6 @@ def main():
     ).fetchall()[: arguments.limit]
     print(f"{len(todo)} files to compare, {large} are too large", flush=True)
 
-    config = tomllib.loads((HERE / "reasons.toml").read_text(encoding="utf-8"))
     beyond = tuple(x["verdict"] for x in config["reason"] if "verdict" in x)
     processes = arguments.processes or max(1, min(8, (os.cpu_count() or 2) // 2))
     work = pathlib.Path(tempfile.mkdtemp(prefix="scan-parser-", dir=arguments.temp))
@@ -548,8 +621,8 @@ def main():
     try:
         if not probe(str(matlab), arguments.temp):
             sys.exit("MATLAB does not work, see above.")
-        library = check.build(PARSER, work)
-        rest = (library, beyond, str(matlab), processes)
+        libraries = [check.build(x, work) for x in prepared]
+        rest = (libraries, beyond, str(matlab), processes)
         for at in range(0, len(todo), arguments.batch):
             batch = todo[at : at + arguments.batch]
             # A new pool for each batch, so that none holds a parser at the end.
@@ -557,7 +630,7 @@ def main():
                 found = scan([x[1] for x in batch], *rest, pool, arguments.temp)
                 pool.close()
                 pool.join()
-            for number, state_of, verdict, places in found:
+            for number, state_of, verdict, places, changes in found:
                 key, path = batch[number]
                 if hash_of(path) != key:
                     continue  # It changed or went away meanwhile. The next run takes it.
@@ -567,14 +640,21 @@ def main():
                 database.executemany(
                     "insert into places values (?, ?, ?, ?)", [(key, *x) for x in places]
                 )
+                database.execute("delete from changes where hash = ?", [key])
+                database.executemany(
+                    "insert into changes values (?, ?, ?, ?)", [(key, *x) for x in changes]
+                )
             database.commit()
-            write_reports(database, state, run, release)
+            write_reports(database, state, run, release, labels, explained)
             done = at + len(batch)
             left = (time.time() - begin) / done * (len(todo) - done) / 60
             print(f"Saved {done} of {len(todo)} files, about {left:.0f} minutes left", flush=True)
-        write_reports(database, state, run, release)
+        write_reports(database, state, run, release, labels, explained)
         if not arguments.no_shrink:
-            shrink(database, state, run, library, config, str(matlab), arguments, processes, work)
+            shrink(
+                database, state, run, libraries[-1], labels[-1], config, str(matlab), arguments,
+                processes, work,
+            )  # fmt: skip
     finally:
         check.remove(work)
     print(f"Read {state / 'report.txt'}. The folder 'local' beside it stays on this computer.")

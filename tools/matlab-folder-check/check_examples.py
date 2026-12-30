@@ -7,6 +7,7 @@
     uv run check_examples.py <folder with bug1.m, bug2.m, ...> --matlab <MATLAB folder> ...
 
 Each must show a difference that has no reason yet, and hold only words from a fixed list.
+The parser is the last one of --commits, as in scan_drive.py. The default is in reasons.toml.
 """
 
 import argparse
@@ -53,11 +54,16 @@ def main():
     options.add_argument("folder", type=pathlib.Path)
     options.add_argument("--matlab", nargs="+", required=True, help="folders of MATLAB releases")
     options.add_argument("--temp", help="where the temporary copies go")
+    options.add_argument(
+        "--commits", nargs="+", help="parsers, the oldest first, as for scan_drive.py"
+    )
     arguments = options.parse_args()
     files = sorted(arguments.folder.resolve().glob("*.m"))
     if not files:
         sys.exit("There are no .m files in this folder.")
     config = tomllib.loads((HERE / "reasons.toml").read_text(encoding="utf-8"))
+    prepared = check.prepare(arguments.commits or check.default_commits(config))
+    labels = check.labels_of(config, prepared)
     beyond = tuple(x["verdict"] for x in config["reason"] if "verdict" in x)
     problems = {x.name: [] for x in files}
     results = {x.name: [] for x in files}
@@ -71,20 +77,24 @@ def main():
             problems[file.name].append(f"more than {MOST_LINES} lines")
     work = pathlib.Path(tempfile.mkdtemp(prefix="examples-", dir=arguments.temp))
     try:
-        library = check.build(scan_drive.PARSER, work)
+        libraries = [check.build(x, work) for x in prepared]
         for folder in map(pathlib.Path, arguments.matlab):
             matlab = str(folder / "bin" / ("matlab.exe" if os.name == "nt" else "matlab"))
             release = check.release_of(folder)[1]
             with multiprocessing.get_context("spawn").Pool(1) as pool:
                 paths = [str(x) for x in files]
-                found = scan_drive.scan(paths, library, beyond, matlab, 1, pool, arguments.temp)
+                found = scan_drive.scan(paths, libraries, beyond, matlab, 1, pool, arguments.temp)
                 pool.close()
                 pool.join()
-            for number, state, _, places in found:
+            for number, state, _, places, changes in found:
                 name = files[number].name
                 new = sorted({f"{scan_drive.group_of(x[1])} ({x[1]})" for x in places if not x[0]})
                 known = sorted({x[0] for x in places if x[0]})
-                results[name].append(f"{release}: {state}. " + "; ".join(new + known))
+                results[name].append(f"{release}, {labels[-1]}: {state}. " + "; ".join(new + known))
+                results[name] += [
+                    f"  tree of {labels[step]} to {labels[step + 1]}: {what} [{nodes}]"
+                    for step, what, nodes in changes
+                ]
                 if not new:
                     problems[name].append(f"no new difference with {release}")
     finally:

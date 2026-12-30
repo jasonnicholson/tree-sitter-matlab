@@ -232,7 +232,7 @@ class Look:
                 continue
             what, kinds = trees.change(source, parsed[step : step + 2], matlab)
             names = tuple(self.labels[step : step + 2])
-            if (*names, what, kinds) not in self.explained:
+            if {(*names, what, kinds), (*names, what, "*")}.isdisjoint(self.explained):
                 title = f"trees of {names[0]} and {names[1]}: {what} [{kinds}]"
                 marks.append((title, None, None))
         return {

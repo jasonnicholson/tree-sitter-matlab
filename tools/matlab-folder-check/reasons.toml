@@ -4,6 +4,8 @@
 # All examples are written for this file. None comes from MATLAB.
 
 # The parsers to compare, the oldest first. The last one is compared with MATLAB.
+# Without --commits a run compares those with `default = true`. A commit must have the
+# parser that is generated from its own grammar.js, or the run stops: see README.md.
 [[parser]]
 name = "1.3.1"
 commit = "f03d0347ac"
@@ -16,6 +18,7 @@ commit = "04fc94a9e3"
 [[parser]]
 name = "1.3.6"
 commit = "057bdcc339"
+default = true
 
 # Only the fix of the tree after an edit.
 [[parser]]
@@ -32,6 +35,13 @@ edits = false
 [[parser]]
 name = "both fixes"
 commit = "13186fd130"
+
+# fix/read-code-as-matlab-does with the generated parser in one more commit. The branch
+# itself has no generated files, so a build from it would use the parser.c of 1.3.6.
+[[parser]]
+name = "read-code-as-matlab-does"
+commit = "check/read-code-as-matlab-does"
+default = true
 
 # ---- Files that are rejected ----
 
@@ -139,6 +149,24 @@ text = """
 `pcode` refuses an `import` of a name that it does not find. It depends on the products
 that are installed: with the product that has the name, the file is accepted. mtree and the
 parser read the line as a command with an argument, and do not look at what it imports."""
+
+[[reason]]
+id = "parfor-rule"
+kind = "rule beyond the syntax"
+about = "pcode"
+verdict = "MATLAB:parfor:"
+text = """
+`pcode` refuses a `parfor` loop by a rule for its variables, for example a variable that is
+indexed by the loop variable and also read as a whole, or a nested `for` with a range that
+it cannot check. mtree and the parser accept the file: the syntax is right."""
+example = """
+function a = example(n)
+a = zeros(1, n);
+parfor i = 1:n
+    a(i) = a(i) + sum(a);
+end
+end
+"""
 
 [[reason]]
 id = "variable-has-name-of-script"
@@ -516,3 +544,107 @@ text = """
 The name after `catch` is the caught exception also when a tab follows it. Before, it was a
 statement in the block. It came with the fix for a command with a tab after its name
 (`6920003`, #183)."""
+
+# From 1.3.6 to the branch that reads code as MATLAB does. Each parser bug of this file is
+# fixed there. A tree that is nearer to MATLAB is what the fixes are for.
+[[change]]
+id = "fixed-in-read-code-as-matlab-does"
+from = "1.3.6"
+to = "read-code-as-matlab-does"
+change = "nearer to MATLAB"
+nodes = "*"
+text = """
+The fixes of the branch. The reasons that this file has for 1.3.6 are gone, and no other
+comes."""
+
+[[change]]
+id = "fixed-in-read-code-as-matlab-does"
+from = "1.3.6"
+to = "read-code-as-matlab-does"
+change = "the error is gone"
+text = """
+continued-assignment-with-crlf, parfor-option-is-an-expression and nul-starts-a-comment are
+fixed. Before, the parser gave an error."""
+
+[[change]]
+id = "error-in-another-place"
+from = "1.3.6"
+to = "read-code-as-matlab-does"
+change = "both have an error"
+text = """
+MATLAB rejects these files too, for example code templates and code for Octave. The error
+covers another part of the file."""
+
+[[change]]
+id = "error-in-another-place"
+from = "1.3.6"
+to = "read-code-as-matlab-does"
+change = "MATLAB rejects the file"
+nodes = "*"
+text = """
+MATLAB rejects the file, and neither parser gives an error. There is no reading of MATLAB
+to compare with."""
+
+[[change]]
+id = "continuation-ends-at-its-line-end"
+from = "1.3.6"
+to = "read-code-as-matlab-does"
+change = "as near to MATLAB"
+nodes = "line_continuation"
+text = """
+A `...` in a matrix or a cell ends at its line end, as it does outside of them, and no
+longer takes the indentation of the next line. MATLAB has no node for it."""
+
+[[change]]
+id = "dotted-call-has-one-shape"
+from = "1.3.6"
+to = "read-code-as-matlab-does"
+change = "as near to MATLAB"
+nodes = "field_expression function_call"
+text = """
+A chain of members and calls, such as `a.b.c{1}(2)`, has one shape everywhere: the call of
+a field_expression. The fix for element-after-dotted-call made it so. What MATLAB reads
+does not change."""
+
+[[change]]
+id = "dotted-call-has-one-shape"
+from = "1.3.6"
+to = "read-code-as-matlab-does"
+change = "as near to MATLAB"
+nodes = "field_expression function_call identifier"
+text = "As above."
+
+[[change]]
+id = "line-end-before-string"
+from = "1.3.6"
+to = "read-code-as-matlab-does"
+change = "as near to MATLAB"
+nodes = "\\n"
+text = """
+After `[` and a line end before a string, the line end is an unnamed node, as it already
+is before a number. It came with the fix for comma-and-line-end-before-string. The rows do
+not change."""
+
+[[change]]
+id = "continuation-ends-at-its-line-end"
+from = "1.3.6"
+to = "read-code-as-matlab-does"
+change = "as near to MATLAB"
+nodes = "\\n line_continuation"
+text = "Both changes above in one file."
+
+[[change]]
+id = "continuation-ends-at-its-line-end"
+from = "1.3.6"
+to = "read-code-as-matlab-does"
+change = "as near to MATLAB"
+nodes = "field_expression function_call line_continuation"
+text = "Both changes above in one file."
+
+[[change]]
+id = "continuation-ends-at-its-line-end"
+from = "1.3.6"
+to = "read-code-as-matlab-does"
+change = "as near to MATLAB"
+nodes = "field_expression function_call identifier line_continuation"
+text = "Both changes above in one file."

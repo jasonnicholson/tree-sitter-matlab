@@ -547,11 +547,19 @@
             "named": true
           },
           {
+            "type": "handle_operator",
+            "named": true
+          },
+          {
             "type": "identifier",
             "named": true
           },
           {
             "type": "matrix",
+            "named": true
+          },
+          {
+            "type": "metaclass_operator",
             "named": true
           },
           {
@@ -568,6 +576,10 @@
           },
           {
             "type": "postfix_operator",
+            "named": true
+          },
+          {
+            "type": "range",
             "named": true
           },
           {
@@ -613,11 +625,19 @@
             "named": true
           },
           {
+            "type": "handle_operator",
+            "named": true
+          },
+          {
             "type": "identifier",
             "named": true
           },
           {
             "type": "matrix",
+            "named": true
+          },
+          {
+            "type": "metaclass_operator",
             "named": true
           },
           {
@@ -634,6 +654,10 @@
           },
           {
             "type": "postfix_operator",
+            "named": true
+          },
+          {
+            "type": "range",
             "named": true
           },
           {
@@ -1819,27 +1843,9 @@
     "type": "function_signature",
     "named": true,
     "fields": {
-      "arguments": {
-        "multiple": true,
-        "required": false,
-        "types": [
-          {
-            "type": ",",
-            "named": false
-          },
-          {
-            "type": "identifier",
-            "named": true
-          },
-          {
-            "type": "ignored_argument",
-            "named": true
-          }
-        ]
-      },
       "name": {
         "multiple": false,
-        "required": false,
+        "required": true,
         "types": [
           {
             "type": "identifier",
@@ -1862,14 +1868,6 @@
         },
         {
           "type": "function_output",
-          "named": true
-        },
-        {
-          "type": "identifier",
-          "named": true
-        },
-        {
-          "type": "multioutput_variable",
           "named": true
         }
       ]
@@ -2282,18 +2280,7 @@
   {
     "type": "methods",
     "named": true,
-    "fields": {
-      "name": {
-        "multiple": true,
-        "required": false,
-        "types": [
-          {
-            "type": "identifier",
-            "named": true
-          }
-        ]
-      }
-    },
+    "fields": {},
     "children": {
       "multiple": true,
       "required": false,
@@ -2354,6 +2341,10 @@
       "types": [
         {
           "type": "_expression",
+          "named": true
+        },
+        {
+          "type": "binary_operator",
           "named": true
         },
         {
@@ -2531,6 +2522,22 @@
       "required": true,
       "types": [
         {
+          "type": "binary_operator",
+          "named": true
+        },
+        {
+          "type": "boolean_operator",
+          "named": true
+        },
+        {
+          "type": "cell",
+          "named": true
+        },
+        {
+          "type": "comparison_operator",
+          "named": true
+        },
+        {
           "type": "field_expression",
           "named": true
         },
@@ -2539,7 +2546,27 @@
           "named": true
         },
         {
+          "type": "handle_operator",
+          "named": true
+        },
+        {
           "type": "identifier",
+          "named": true
+        },
+        {
+          "type": "lambda",
+          "named": true
+        },
+        {
+          "type": "matrix",
+          "named": true
+        },
+        {
+          "type": "metaclass_operator",
+          "named": true
+        },
+        {
+          "type": "not_operator",
           "named": true
         },
         {
@@ -2547,7 +2574,23 @@
           "named": true
         },
         {
+          "type": "parenthesis",
+          "named": true
+        },
+        {
+          "type": "postfix_operator",
+          "named": true
+        },
+        {
+          "type": "range",
+          "named": true
+        },
+        {
           "type": "string",
+          "named": true
+        },
+        {
+          "type": "unary_operator",
           "named": true
         }
       ]
@@ -2726,6 +2769,10 @@
       "types": [
         {
           "type": "binary_operator",
+          "named": true
+        },
+        {
+          "type": "cell",
           "named": true
         },
         {
@@ -3286,7 +3333,15 @@
         "required": true,
         "types": [
           {
+            "type": "binary_operator",
+            "named": true
+          },
+          {
             "type": "cell",
+            "named": true
+          },
+          {
+            "type": "end_keyword",
             "named": true
           },
           {
@@ -3298,11 +3353,19 @@
             "named": true
           },
           {
+            "type": "handle_operator",
+            "named": true
+          },
+          {
             "type": "identifier",
             "named": true
           },
           {
             "type": "matrix",
+            "named": true
+          },
+          {
+            "type": "metaclass_operator",
             "named": true
           },
           {
